@@ -1,59 +1,58 @@
-import { initializeApp } from 'firebase/app'
-import {
-  addDoc,
-  collection,
-  doc,
-  initializeFirestore,
-  increment,
-  onSnapshot,
-  orderBy,
-  query,
-  updateDoc,
-} from 'firebase/firestore'
+async function readJson(response) {
+  const text = await response.text()
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAMk9tkghG53XkSQYTcr57dJBs9fC2ren0',
-  authDomain:
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'xiyuan-dialect-archive.firebaseapp.com',
-  databaseURL:
-    import.meta.env.VITE_FIREBASE_DATABASE_URL ||
-    'https://xiyuan-dialect-archive-default-rtdb.firebaseio.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'xiyuan-dialect-archive',
-  storageBucket:
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
-    'xiyuan-dialect-archive.firebasestorage.app',
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '726513306783',
-  appId:
-    import.meta.env.VITE_FIREBASE_APP_ID ||
-    '1:726513306783:web:51f92cb0053e34e39626aa',
+  try {
+    return text ? JSON.parse(text) : {}
+  } catch {
+    return { error: text || 'Request failed.' }
+  }
 }
 
-const app = initializeApp(firebaseConfig)
-const db = initializeFirestore(app, {
-  experimentalAutoDetectLongPolling: true,
-  useFetchStreams: false,
-})
-const entriesRef = collection(db, 'entries')
+async function apiRequest(path, options = {}) {
+  const response = await fetch(path, options)
+  const body = await readJson(response)
+
+  if (!response.ok) {
+    throw new Error(body.error || body.message || 'Firebase request failed.')
+  }
+
+  return body
+}
 
 export function subscribeToEntries(onData, onError) {
-  const entriesQuery = query(entriesRef, orderBy('createdAt', 'desc'))
+  let cancelled = false
+  let timerId = null
 
-  return onSnapshot(
-    entriesQuery,
-    (snapshot) => {
-      onData(snapshot.docs.map((entryDoc) => ({ id: entryDoc.id, ...entryDoc.data() })))
-    },
-    onError,
-  )
+  async function loadEntries() {
+    try {
+      const result = await apiRequest('/api/entries')
+      if (!cancelled) onData(result.entries || [])
+    } catch (error) {
+      if (!cancelled) onError(error)
+    }
+  }
+
+  loadEntries()
+  timerId = window.setInterval(loadEntries, 15000)
+
+  return () => {
+    cancelled = true
+    if (timerId) window.clearInterval(timerId)
+  }
 }
 
 export function createEntry(entry) {
-  return addDoc(entriesRef, entry)
+  return apiRequest('/api/entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(entry),
+  })
 }
 
 export function likeEntry(entryId) {
-  return updateDoc(doc(db, 'entries', entryId), {
-    likes: increment(1),
+  return apiRequest('/api/entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'like', id: entryId }),
   })
 }
