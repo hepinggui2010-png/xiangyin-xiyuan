@@ -3,7 +3,7 @@ import {
   addDoc,
   collection,
   doc,
-  getFirestore,
+  initializeFirestore,
   increment,
   onSnapshot,
   orderBy,
@@ -30,7 +30,10 @@ const firebaseConfig = {
 }
 
 const app = initializeApp(firebaseConfig)
-const db = getFirestore(app)
+const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+  useFetchStreams: false,
+})
 const entriesRef = collection(db, 'entries')
 
 export function subscribeToEntries(onData, onError) {
