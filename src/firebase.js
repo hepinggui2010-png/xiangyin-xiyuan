@@ -56,3 +56,27 @@ export function likeEntry(entryId) {
     body: JSON.stringify({ action: 'like', id: entryId }),
   })
 }
+
+export function verifyAdmin(adminPassword) {
+  return apiRequest('/api/entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'verifyAdmin', adminPassword }),
+  })
+}
+
+export function updateEntry(entryId, entry, adminPassword) {
+  return apiRequest('/api/entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'update', id: entryId, entry, adminPassword }),
+  })
+}
+
+export function deleteEntry(entryId, adminPassword) {
+  return apiRequest('/api/entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'delete', id: entryId, adminPassword }),
+  })
+}

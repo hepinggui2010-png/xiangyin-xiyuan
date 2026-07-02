@@ -6,14 +6,21 @@ import {
   ChevronUp,
   Heart,
   Loader2,
+  Lock,
+  LogOut,
   Mic,
   Pause,
+  Pencil,
   RotateCcw,
+  Save,
   Search,
   Send,
+  ShieldCheck,
   Square,
+  Trash2,
   UserRound,
   Volume2,
+  X,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -21,7 +28,7 @@ const VILLAGES = [
   '溪源村',
   '东溪村',
   '大岭村',
-  '鲶坑村',
+  '鲇坑村',
   '蒋坊村',
   '楚尾村',
   '桐荣村',
@@ -65,7 +72,9 @@ function todayString(date = new Date()) {
 }
 
 function cleanText(value) {
-  return value.trim().replace(/\s+/g, ' ')
+  return String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
 }
 
 function safeFilePart(value) {
@@ -133,6 +142,202 @@ function readLikedEntries() {
   }
 }
 
+function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
+  const villageCustom = cleanText(form.villageCustom)
+  const villageLabel = form.village === '其他' ? villageCustom : form.village
+
+  return {
+    hanzi: cleanText(form.hanzi),
+    mandarin: cleanText(form.mandarin),
+    pinyin: cleanText(form.pinyin),
+    village: form.village,
+    villageCustom,
+    villageLabel,
+    contributor: cleanText(form.contributor) || '匿名',
+    audioUrl,
+    likes: 0,
+    timestamp: todayString(new Date(createdAt)),
+    createdAt,
+  }
+}
+
+function useRecorder() {
+  const [recording, setRecording] = useState(false)
+  const [recordSeconds, setRecordSeconds] = useState(0)
+  const [waveBars, setWaveBars] = useState(Array.from({ length: 24 }, () => 12))
+  const [audioBlob, setAudioBlob] = useState(null)
+  const [audioUrl, setAudioUrl] = useState('')
+  const [error, setError] = useState('')
+
+  const mediaRecorderRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const chunksRef = useRef([])
+  const intervalRef = useRef(null)
+  const animationRef = useRef(null)
+  const audioContextRef = useRef(null)
+  const analyserRef = useRef(null)
+  const audioUrlRef = useRef('')
+
+  function setPreviewUrl(nextUrl) {
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+    audioUrlRef.current = nextUrl
+    setAudioUrl(nextUrl)
+  }
+
+  function stopAudioGraph() {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current)
+      intervalRef.current = null
+    }
+    if (animationRef.current) {
+      cancelAnimationFrame(animationRef.current)
+      animationRef.current = null
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => undefined)
+      audioContextRef.current = null
+    }
+    analyserRef.current = null
+  }
+
+  function setupAudioGraph(stream) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext
+    if (!AudioContext) return
+
+    const audioContext = new AudioContext()
+    const source = audioContext.createMediaStreamSource(stream)
+    const analyser = audioContext.createAnalyser()
+    analyser.fftSize = 64
+    source.connect(analyser)
+
+    audioContextRef.current = audioContext
+    analyserRef.current = analyser
+
+    const data = new Uint8Array(analyser.frequencyBinCount)
+    const animate = () => {
+      analyser.getByteFrequencyData(data)
+      const nextBars = Array.from({ length: 24 }, (_, index) => {
+        const value = data[index % data.length] || 0
+        return 8 + Math.round((value / 255) * 38)
+      })
+      setWaveBars(nextBars)
+      animationRef.current = requestAnimationFrame(animate)
+    }
+
+    animate()
+  }
+
+  async function startRecording() {
+    setError('')
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('当前浏览器不支持录音，请换用新版 Chrome、Edge 或 Safari。')
+      return
+    }
+
+    try {
+      setPreviewUrl('')
+      setAudioBlob(null)
+      setRecordSeconds(0)
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      mediaStreamRef.current = stream
+
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : 'audio/webm'
+      const recorder = new MediaRecorder(stream, { mimeType: preferredMime })
+      chunksRef.current = []
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
+        const previewUrl = URL.createObjectURL(blob)
+        setAudioBlob(blob)
+        setPreviewUrl(previewUrl)
+        stream.getTracks().forEach((track) => track.stop())
+        mediaStreamRef.current = null
+        stopAudioGraph()
+        setRecording(false)
+      }
+
+      mediaRecorderRef.current = recorder
+      setupAudioGraph(stream)
+      recorder.start()
+      setRecording(true)
+
+      intervalRef.current = setInterval(() => {
+        setRecordSeconds((current) => current + 1)
+      }, 1000)
+    } catch (recordError) {
+      setError(recordError.message || '无法打开麦克风，请检查浏览器权限。')
+      setRecording(false)
+      stopAudioGraph()
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop())
+      mediaStreamRef.current = null
+    }
+  }
+
+  function stopRecording() {
+    const recorder = mediaRecorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+    }
+  }
+
+  function clearRecording() {
+    setPreviewUrl('')
+    setAudioBlob(null)
+    setRecordSeconds(0)
+    setWaveBars(Array.from({ length: 24 }, () => 12))
+    setError('')
+  }
+
+  useEffect(() => {
+    return () => {
+      stopAudioGraph()
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop())
+    }
+  }, [])
+
+  return {
+    recording,
+    recordSeconds,
+    waveBars,
+    audioBlob,
+    audioUrl,
+    error,
+    startRecording,
+    stopRecording,
+    clearRecording,
+  }
+}
+
+async function uploadAudioBlob(audioBlob, hanzi) {
+  const createdAt = Date.now()
+  const base64Audio = await blobToBase64(audioBlob)
+  const uploadResponse = await fetchWithTimeout('/api/upload-audio', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      pathname: `audio/${createdAt}-${safeFilePart(hanzi)}.webm`,
+      contentType: 'audio/webm',
+      data: base64Audio,
+    }),
+  })
+  const uploadResult = await uploadResponse.json()
+
+  if (!uploadResponse.ok) {
+    throw new Error(uploadResult.error || '录音上传失败')
+  }
+
+  return uploadResult.url
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState('record')
   const [entries, setEntries] = useState([])
@@ -143,23 +348,19 @@ function App() {
   const [successMessage, setSuccessMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitStatus, setSubmitStatus] = useState('')
-  const [recording, setRecording] = useState(false)
-  const [recordSeconds, setRecordSeconds] = useState(0)
-  const [waveBars, setWaveBars] = useState(Array.from({ length: 24 }, () => 12))
-  const [audioBlob, setAudioBlob] = useState(null)
-  const [audioUrl, setAudioUrl] = useState('')
-  const [recorderError, setRecorderError] = useState('')
   const [searchText, setSearchText] = useState('')
   const [villageFilter, setVillageFilter] = useState('全部')
   const [likedIds, setLikedIds] = useState(() => new Set(readLikedEntries()))
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [adminActive, setAdminActive] = useState(false)
+  const [adminPassword, setAdminPassword] = useState('')
+  const [adminError, setAdminError] = useState('')
+  const [adminNotice, setAdminNotice] = useState('')
+  const [adminVerifying, setAdminVerifying] = useState(false)
+  const [adminEditing, setAdminEditing] = useState(null)
+  const [deletingId, setDeletingId] = useState('')
 
-  const mediaRecorderRef = useRef(null)
-  const mediaStreamRef = useRef(null)
-  const chunksRef = useRef([])
-  const intervalRef = useRef(null)
-  const animationRef = useRef(null)
-  const audioContextRef = useRef(null)
-  const analyserRef = useRef(null)
+  const recorder = useRecorder()
 
   useEffect(() => {
     let unsubscribe = () => undefined
@@ -191,14 +392,6 @@ function App() {
       unsubscribe()
     }
   }, [])
-
-  useEffect(() => {
-    return () => {
-      stopAudioGraph()
-      if (audioUrl) URL.revokeObjectURL(audioUrl)
-      mediaStreamRef.current?.getTracks().forEach((track) => track.stop())
-    }
-  }, [audioUrl])
 
   const stats = useMemo(() => {
     const villageCounts = new Map()
@@ -242,133 +435,16 @@ function App() {
     setSuccessMessage('')
   }
 
-  function stopAudioGraph() {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current)
-      intervalRef.current = null
-    }
-    if (animationRef.current) {
-      cancelAnimationFrame(animationRef.current)
-      animationRef.current = null
-    }
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => undefined)
-      audioContextRef.current = null
-    }
-    analyserRef.current = null
-  }
-
-  async function startRecording() {
-    setRecorderError('')
-    setFormError('')
-    setSuccessMessage('')
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setRecorderError('当前浏览器不支持录音，请换用新版 Chrome、Edge 或 Safari。')
-      return
-    }
-
-    try {
-      if (audioUrl) URL.revokeObjectURL(audioUrl)
-      setAudioBlob(null)
-      setAudioUrl('')
-      setRecordSeconds(0)
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      mediaStreamRef.current = stream
-
-      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm'
-      const recorder = new MediaRecorder(stream, { mimeType: preferredMime })
-      chunksRef.current = []
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data)
-      }
-
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-        const previewUrl = URL.createObjectURL(blob)
-        setAudioBlob(blob)
-        setAudioUrl(previewUrl)
-        stream.getTracks().forEach((track) => track.stop())
-        mediaStreamRef.current = null
-        stopAudioGraph()
-        setRecording(false)
-      }
-
-      mediaRecorderRef.current = recorder
-      setupAudioGraph(stream)
-      recorder.start()
-      setRecording(true)
-
-      intervalRef.current = setInterval(() => {
-        setRecordSeconds((current) => current + 1)
-      }, 1000)
-    } catch (error) {
-      setRecorderError(error.message || '无法打开麦克风，请检查浏览器权限。')
-      setRecording(false)
-      stopAudioGraph()
-    }
-  }
-
-  function setupAudioGraph(stream) {
-    const AudioContext = window.AudioContext || window.webkitAudioContext
-    if (!AudioContext) return
-
-    const audioContext = new AudioContext()
-    const source = audioContext.createMediaStreamSource(stream)
-    const analyser = audioContext.createAnalyser()
-    analyser.fftSize = 64
-    source.connect(analyser)
-
-    audioContextRef.current = audioContext
-    analyserRef.current = analyser
-
-    const data = new Uint8Array(analyser.frequencyBinCount)
-
-    const animate = () => {
-      analyser.getByteFrequencyData(data)
-      const nextBars = Array.from({ length: 24 }, (_, index) => {
-        const value = data[index % data.length] || 0
-        return 8 + Math.round((value / 255) * 38)
-      })
-      setWaveBars(nextBars)
-      animationRef.current = requestAnimationFrame(animate)
-    }
-
-    animate()
-  }
-
-  function stopRecording() {
-    const recorder = mediaRecorderRef.current
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.stop()
-    }
-  }
-
-  function clearRecording() {
-    if (audioUrl) URL.revokeObjectURL(audioUrl)
-    setAudioBlob(null)
-    setAudioUrl('')
-    setRecordSeconds(0)
-    setWaveBars(Array.from({ length: 24 }, () => 12))
-    setRecorderError('')
-  }
-
   async function handleSubmit(event) {
     event.preventDefault()
     setFormError('')
     setSuccessMessage('')
     setSubmitStatus('')
 
-    const hanzi = cleanText(form.hanzi)
-    const mandarin = cleanText(form.mandarin)
-    const villageCustom = cleanText(form.villageCustom)
-    const villageLabel = form.village === '其他' ? villageCustom : form.village
+    const createdAt = Date.now()
+    const payload = makeEntryPayload(form, null, createdAt)
 
-    if (!hanzi || !mandarin || !villageLabel) {
+    if (!payload.hanzi || !payload.mandarin || !payload.villageLabel) {
       setFormError('请填写汉字、普通话释义和村庄。')
       return
     }
@@ -376,53 +452,24 @@ function App() {
     setSubmitting(true)
 
     try {
-      const createdAt = Date.now()
       let uploadedAudioUrl = null
 
-      if (audioBlob) {
+      if (recorder.audioBlob) {
         setSubmitStatus('正在读取录音')
-        const base64Audio = await blobToBase64(audioBlob)
         setSubmitStatus('正在上传录音')
-        const uploadResponse = await fetchWithTimeout('/api/upload-audio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            pathname: `audio/${createdAt}-${safeFilePart(hanzi)}.webm`,
-            contentType: 'audio/webm',
-            data: base64Audio,
-          }),
-        })
-
-        const uploadResult = await uploadResponse.json()
-        if (!uploadResponse.ok) {
-          throw new Error(uploadResult.error || '录音上传失败')
-        }
-
-        uploadedAudioUrl = uploadResult.url
+        uploadedAudioUrl = await uploadAudioBlob(recorder.audioBlob, payload.hanzi)
       }
 
       setSubmitStatus('正在保存词条')
       const { createEntry } = await import('./firebase')
       await withTimeout(
-        createEntry({
-          hanzi,
-          mandarin,
-          pinyin: cleanText(form.pinyin),
-          village: form.village,
-          villageCustom,
-          villageLabel,
-          contributor: cleanText(form.contributor) || '匿名',
-          audioUrl: uploadedAudioUrl,
-          likes: 0,
-          timestamp: todayString(new Date(createdAt)),
-          createdAt,
-        }),
+        createEntry({ ...payload, audioUrl: uploadedAudioUrl }),
         25000,
         '词条保存等待太久，请检查 Firebase 权限后再试。',
       )
 
       setForm(EMPTY_FORM)
-      clearRecording()
+      recorder.clearRecording()
       setSubmitStatus('')
       setSuccessMessage('词条已保存到乡音溪源。')
       setActiveTab('library')
@@ -449,6 +496,73 @@ function App() {
     }
   }
 
+  async function handleAdminLogin(event) {
+    event.preventDefault()
+    setAdminError('')
+    setAdminNotice('')
+    setAdminVerifying(true)
+
+    try {
+      const { verifyAdmin } = await import('./firebase')
+      const result = await verifyAdmin(adminPassword)
+      setAdminActive(true)
+      setAdminOpen(false)
+      setAdminNotice(result.serviceAccountReady ? '' : '管理服务账号还没配置，暂时不能修改或删除。')
+    } catch (error) {
+      setAdminError(error.message || '管理密码验证失败')
+    } finally {
+      setAdminVerifying(false)
+    }
+  }
+
+  function handleAdminLogout() {
+    setAdminActive(false)
+    setAdminPassword('')
+    setAdminNotice('')
+    setAdminEditing(null)
+  }
+
+  async function handleSaveEditedEntry(nextEntry, audioBlob, removeAudio) {
+    let audioUrl = removeAudio ? null : nextEntry.audioUrl || null
+
+    if (audioBlob) {
+      audioUrl = await uploadAudioBlob(audioBlob, nextEntry.hanzi)
+    }
+
+    const payload = {
+      ...nextEntry,
+      audioUrl,
+      timestamp: nextEntry.timestamp || todayString(),
+    }
+
+    const { updateEntry } = await import('./firebase')
+    const result = await updateEntry(nextEntry.id, payload, adminPassword)
+    const savedEntry = result.entry || payload
+
+    setEntries((current) =>
+      current.map((entry) => (entry.id === nextEntry.id ? { ...entry, ...savedEntry, id: entry.id } : entry)),
+    )
+    setAdminEditing(null)
+  }
+
+  async function handleDeleteEntry(entry) {
+    const confirmed = window.confirm(`确认删除「${entry.hanzi}」？`)
+    if (!confirmed) return
+
+    setDeletingId(entry.id)
+    setLoadError('')
+
+    try {
+      const { deleteEntry } = await import('./firebase')
+      await deleteEntry(entry.id, adminPassword)
+      setEntries((current) => current.filter((item) => item.id !== entry.id))
+    } catch (error) {
+      setLoadError(error.message || '删除失败')
+    } finally {
+      setDeletingId('')
+    }
+  }
+
   return (
     <main style={styles.page}>
       <section style={styles.phoneFrame}>
@@ -457,8 +571,17 @@ function App() {
             <p style={styles.eyebrow}>溪源乡方言声音档案</p>
             <h1 style={styles.title}>乡音溪源</h1>
           </div>
-          <div style={styles.headerSeal}>溪</div>
+          <button
+            type="button"
+            title={adminActive ? '管理模式已开启' : '管理模式'}
+            onClick={() => setAdminOpen(true)}
+            style={{ ...styles.headerSeal, ...(adminActive ? styles.headerSealActive : null) }}
+          >
+            <ShieldCheck size={24} />
+          </button>
         </header>
+
+        {adminNotice && <p style={styles.adminNotice}>{adminNotice}</p>}
 
         <div style={styles.content}>
           {activeTab === 'record' && (
@@ -468,16 +591,9 @@ function App() {
               successMessage={successMessage}
               submitting={submitting}
               submitStatus={submitStatus}
-              recording={recording}
-              recordSeconds={recordSeconds}
-              waveBars={waveBars}
-              audioUrl={audioUrl}
-              recorderError={recorderError}
+              recorder={recorder}
               onChange={updateForm}
               onSubmit={handleSubmit}
-              onStartRecording={startRecording}
-              onStopRecording={stopRecording}
-              onClearRecording={clearRecording}
             />
           )}
 
@@ -487,7 +603,11 @@ function App() {
               loading={loadingEntries}
               loadError={loadError}
               likedIds={likedIds}
+              adminActive={adminActive}
+              deletingId={deletingId}
               onLike={handleLike}
+              onEdit={setAdminEditing}
+              onDelete={handleDeleteEntry}
             />
           )}
 
@@ -497,9 +617,13 @@ function App() {
               searchText={searchText}
               villageFilter={villageFilter}
               likedIds={likedIds}
+              adminActive={adminActive}
+              deletingId={deletingId}
               onSearch={setSearchText}
               onVillageFilter={setVillageFilter}
               onLike={handleLike}
+              onEdit={setAdminEditing}
+              onDelete={handleDeleteEntry}
             />
           )}
 
@@ -524,6 +648,27 @@ function App() {
             )
           })}
         </nav>
+
+        {adminOpen && (
+          <AdminPanel
+            active={adminActive}
+            password={adminPassword}
+            error={adminError}
+            verifying={adminVerifying}
+            onPassword={setAdminPassword}
+            onLogin={handleAdminLogin}
+            onLogout={handleAdminLogout}
+            onClose={() => setAdminOpen(false)}
+          />
+        )}
+
+        {adminEditing && (
+          <EditEntryDialog
+            entry={adminEditing}
+            onSave={handleSaveEditedEntry}
+            onClose={() => setAdminEditing(null)}
+          />
+        )}
       </section>
     </main>
   )
@@ -535,19 +680,31 @@ function RecordView({
   successMessage,
   submitting,
   submitStatus,
-  recording,
-  recordSeconds,
-  waveBars,
-  audioUrl,
-  recorderError,
+  recorder,
   onChange,
   onSubmit,
-  onStartRecording,
-  onStopRecording,
-  onClearRecording,
 }) {
   return (
     <form onSubmit={onSubmit} style={styles.form}>
+      <EntryFields form={form} onChange={onChange} />
+
+      <RecorderPanel recorder={recorder} />
+
+      {formError && <p style={styles.errorText}>{formError}</p>}
+      {successMessage && <p style={styles.successText}>{successMessage}</p>}
+      {submitting && submitStatus && <p style={styles.statusText}>{submitStatus}</p>}
+
+      <button type="submit" disabled={submitting || recorder.recording} style={styles.submitButton}>
+        {submitting ? <Loader2 size={18} style={styles.spinIcon} /> : <Send size={18} />}
+        {submitting ? '保存中' : '保存词条'}
+      </button>
+    </form>
+  )
+}
+
+function EntryFields({ form, onChange }) {
+  return (
+    <>
       <Field label="汉字" required>
         <input
           value={form.hanzi}
@@ -614,74 +771,74 @@ function RecordView({
           maxLength={40}
         />
       </Field>
-
-      <section style={styles.recorderPanel}>
-        <div style={styles.recorderTop}>
-          <div>
-            <p style={styles.sectionKicker}>方言发音</p>
-            <strong style={styles.timer}>{formatSeconds(recordSeconds)}</strong>
-          </div>
-          {recording ? (
-            <button
-              type="button"
-              title="停止录音"
-              onClick={onStopRecording}
-              style={{ ...styles.primaryButton, ...styles.stopButton }}
-            >
-              <Square size={18} fill="currentColor" />
-              停止
-            </button>
-          ) : (
-            <button
-              type="button"
-              title="开始录音"
-              onClick={onStartRecording}
-              style={styles.primaryButton}
-            >
-              <Mic size={18} />
-              录音
-            </button>
-          )}
-        </div>
-
-        <div style={styles.waveWrap} aria-hidden="true">
-          {waveBars.map((height, index) => (
-            <span
-              key={`${height}-${index}`}
-              style={{
-                ...styles.waveBar,
-                height: `${recording ? height : audioUrl ? 18 + (index % 5) * 4 : 10}px`,
-                opacity: recording || audioUrl ? 1 : 0.35,
-              }}
-            />
-          ))}
-        </div>
-
-        {audioUrl && (
-          <div style={styles.previewRow}>
-            <audio src={audioUrl} controls style={styles.audioPlayer} />
-            <button type="button" title="重录" onClick={onClearRecording} style={styles.iconButton}>
-              <RotateCcw size={18} />
-            </button>
-          </div>
-        )}
-
-        {recorderError && <p style={styles.errorText}>{recorderError}</p>}
-      </section>
-
-      {formError && <p style={styles.errorText}>{formError}</p>}
-      {successMessage && <p style={styles.successText}>{successMessage}</p>}
-      {submitting && submitStatus && <p style={styles.statusText}>{submitStatus}</p>}
-
-      <button type="submit" disabled={submitting || recording} style={styles.submitButton}>
-        {submitting ? <Loader2 size={18} style={styles.spinIcon} /> : <Send size={18} />}
-        {submitting ? '保存中' : '保存词条'}
-      </button>
-    </form>
+    </>
   )
 }
 
-function LibraryView({ entries, loading, loadError, likedIds, onLike }) {
+function RecorderPanel({ recorder }) {
+  return (
+    <section style={styles.recorderPanel}>
+      <div style={styles.recorderTop}>
+        <div>
+          <p style={styles.sectionKicker}>方言发音</p>
+          <strong style={styles.timer}>{formatSeconds(recorder.recordSeconds)}</strong>
+        </div>
+        {recorder.recording ? (
+          <button
+            type="button"
+            title="停止录音"
+            onClick={recorder.stopRecording}
+            style={{ ...styles.primaryButton, ...styles.stopButton }}
+          >
+            <Square size={18} fill="currentColor" />
+            停止
+          </button>
+        ) : (
+          <button type="button" title="开始录音" onClick={recorder.startRecording} style={styles.primaryButton}>
+            <Mic size={18} />
+            录音
+          </button>
+        )}
+      </div>
+
+      <div style={styles.waveWrap} aria-hidden="true">
+        {recorder.waveBars.map((height, index) => (
+          <span
+            key={`${height}-${index}`}
+            style={{
+              ...styles.waveBar,
+              height: `${recorder.recording ? height : recorder.audioUrl ? 18 + (index % 5) * 4 : 10}px`,
+              opacity: recorder.recording || recorder.audioUrl ? 1 : 0.35,
+            }}
+          />
+        ))}
+      </div>
+
+      {recorder.audioUrl && (
+        <div style={styles.previewRow}>
+          <audio src={recorder.audioUrl} controls style={styles.audioPlayer} />
+          <button type="button" title="重录" onClick={recorder.clearRecording} style={styles.iconButton}>
+            <RotateCcw size={18} />
+          </button>
+        </div>
+      )}
+
+      {recorder.error && <p style={styles.errorText}>{recorder.error}</p>}
+    </section>
+  )
+}
+
+function LibraryView({
+  entries,
+  loading,
+  loadError,
+  likedIds,
+  adminActive,
+  deletingId,
+  onLike,
+  onEdit,
+  onDelete,
+}) {
   if (loading) {
     return (
       <div style={styles.centerState}>
@@ -706,7 +863,11 @@ function LibraryView({ entries, loading, loadError, likedIds, onLike }) {
             key={entry.id}
             entry={entry}
             liked={likedIds.has(entry.id)}
+            adminActive={adminActive}
+            deleting={deletingId === entry.id}
             onLike={() => onLike(entry.id)}
+            onEdit={() => onEdit(entry)}
+            onDelete={() => onDelete(entry)}
           />
         ))
       )}
@@ -719,9 +880,13 @@ function SearchView({
   searchText,
   villageFilter,
   likedIds,
+  adminActive,
+  deletingId,
   onSearch,
   onVillageFilter,
   onLike,
+  onEdit,
+  onDelete,
 }) {
   return (
     <section style={styles.stack}>
@@ -760,7 +925,11 @@ function SearchView({
             key={entry.id}
             entry={entry}
             liked={likedIds.has(entry.id)}
+            adminActive={adminActive}
+            deleting={deletingId === entry.id}
             onLike={() => onLike(entry.id)}
+            onEdit={() => onEdit(entry)}
+            onDelete={() => onDelete(entry)}
           />
         ))
       )}
@@ -826,7 +995,7 @@ function StatsView({ stats }) {
   )
 }
 
-function EntryCard({ entry, liked, onLike }) {
+function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete }) {
   const [open, setOpen] = useState(false)
   const village = entry.villageLabel || entry.village || '未标注'
 
@@ -863,6 +1032,24 @@ function EntryCard({ entry, liked, onLike }) {
         </button>
       </div>
 
+      {adminActive && (
+        <div style={styles.adminEntryActions}>
+          <button type="button" onClick={onEdit} style={styles.adminEntryButton}>
+            <Pencil size={16} />
+            {entry.audioUrl ? '编辑' : '补录'}
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={deleting}
+            style={{ ...styles.adminEntryButton, ...styles.dangerButton }}
+          >
+            {deleting ? <Loader2 size={16} style={styles.spinIcon} /> : <Trash2 size={16} />}
+            删除
+          </button>
+        </div>
+      )}
+
       {open && (
         <div style={styles.detailPanel}>
           <span>贡献者：{entry.contributor || '匿名'}</span>
@@ -872,6 +1059,179 @@ function EntryCard({ entry, liked, onLike }) {
         </div>
       )}
     </article>
+  )
+}
+
+function AdminPanel({
+  active,
+  password,
+  error,
+  verifying,
+  onPassword,
+  onLogin,
+  onLogout,
+  onClose,
+}) {
+  return (
+    <div style={styles.overlay}>
+      <section style={styles.dialog}>
+        <div style={styles.dialogTop}>
+          <h2 style={styles.dialogTitle}>管理模式</h2>
+          <button type="button" title="关闭" onClick={onClose} style={styles.iconButton}>
+            <X size={18} />
+          </button>
+        </div>
+
+        {active ? (
+          <div style={styles.form}>
+            <p style={styles.successText}>管理模式已开启</p>
+            <button type="button" onClick={onLogout} style={styles.secondaryButton}>
+              <LogOut size={18} />
+              退出管理模式
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={onLogin} style={styles.form}>
+            <Field label="管理密码">
+              <input
+                value={password}
+                onChange={(event) => onPassword(event.target.value)}
+                type="password"
+                placeholder="请输入管理密码"
+                style={styles.input}
+                autoFocus
+              />
+            </Field>
+            {error && <p style={styles.errorText}>{error}</p>}
+            <button type="submit" disabled={verifying || !password} style={styles.submitButton}>
+              {verifying ? <Loader2 size={18} style={styles.spinIcon} /> : <Lock size={18} />}
+              进入管理模式
+            </button>
+          </form>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function makeEditForm(entry) {
+  const village = entry.village || entry.villageLabel || VILLAGES[0]
+  const isKnownVillage = VILLAGES.includes(village)
+  const isOther = village === '其他' || !isKnownVillage
+
+  return {
+    hanzi: entry.hanzi || '',
+    mandarin: entry.mandarin || '',
+    pinyin: entry.pinyin || '',
+    village: isOther ? '其他' : village,
+    villageCustom: entry.villageCustom || (isOther ? entry.villageLabel || village : ''),
+    contributor: entry.contributor || '',
+    timestamp: entry.timestamp || todayString(),
+  }
+}
+
+function EditEntryDialog({ entry, onSave, onClose }) {
+  const [form, setForm] = useState(() => makeEditForm(entry))
+  const [removeAudio, setRemoveAudio] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const recorder = useRecorder()
+
+  useEffect(() => {
+    setForm(makeEditForm(entry))
+    setRemoveAudio(false)
+    setError('')
+    recorder.clearRecording()
+  }, [entry.id])
+
+  function updateField(field, value) {
+    setForm((current) => ({ ...current, [field]: value }))
+    setError('')
+  }
+
+  async function handleSave(event) {
+    event.preventDefault()
+    const villageCustom = cleanText(form.villageCustom)
+    const villageLabel = form.village === '其他' ? villageCustom : form.village
+    const nextEntry = {
+      ...entry,
+      hanzi: cleanText(form.hanzi),
+      mandarin: cleanText(form.mandarin),
+      pinyin: cleanText(form.pinyin),
+      village: form.village,
+      villageCustom,
+      villageLabel,
+      contributor: cleanText(form.contributor) || '匿名',
+      timestamp: cleanText(form.timestamp) || todayString(),
+    }
+
+    if (!nextEntry.hanzi || !nextEntry.mandarin || !nextEntry.villageLabel) {
+      setError('请填写汉字、普通话释义和村庄。')
+      return
+    }
+
+    setSaving(true)
+
+    try {
+      await onSave(nextEntry, recorder.audioBlob, removeAudio)
+      recorder.clearRecording()
+    } catch (saveError) {
+      setError(saveError.message || '保存修改失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div style={styles.overlay}>
+      <section style={styles.dialog}>
+        <div style={styles.dialogTop}>
+          <h2 style={styles.dialogTitle}>编辑词条</h2>
+          <button type="button" title="关闭" onClick={onClose} style={styles.iconButton}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSave} style={styles.form}>
+          <EntryFields form={form} onChange={updateField} />
+          <Field label="日期">
+            <input
+              value={form.timestamp}
+              onChange={(event) => updateField('timestamp', event.target.value)}
+              style={styles.input}
+              maxLength={20}
+            />
+          </Field>
+
+          {entry.audioUrl && !removeAudio && !recorder.audioUrl && (
+            <div style={styles.currentAudioBox}>
+              <span style={styles.label}>当前录音</span>
+              <audio src={entry.audioUrl} controls style={styles.audioPlayer} />
+              <button type="button" onClick={() => setRemoveAudio(true)} style={styles.secondaryButton}>
+                <Trash2 size={17} />
+                移除录音
+              </button>
+            </div>
+          )}
+
+          {removeAudio && !recorder.audioUrl && (
+            <button type="button" onClick={() => setRemoveAudio(false)} style={styles.secondaryButton}>
+              <RotateCcw size={17} />
+              保留原录音
+            </button>
+          )}
+
+          <RecorderPanel recorder={recorder} />
+
+          {error && <p style={styles.errorText}>{error}</p>}
+
+          <button type="submit" disabled={saving || recorder.recording} style={styles.submitButton}>
+            {saving ? <Loader2 size={18} style={styles.spinIcon} /> : <Save size={18} />}
+            {saving ? '保存中' : '保存修改'}
+          </button>
+        </form>
+      </section>
+    </div>
   )
 }
 
@@ -951,11 +1311,24 @@ const styles = {
     height: 48,
     borderRadius: 8,
     border: `1px solid ${palette.gold}`,
+    background: 'transparent',
     color: palette.gold,
     display: 'grid',
     placeItems: 'center',
-    fontSize: 26,
-    fontWeight: 700,
+    cursor: 'pointer',
+  },
+  headerSealActive: {
+    background: 'rgba(212, 175, 55, 0.13)',
+    boxShadow: '0 0 0 1px rgba(212, 175, 55, 0.18) inset',
+  },
+  adminNotice: {
+    margin: 0,
+    padding: '10px 16px',
+    color: '#f0a58d',
+    background: 'rgba(199, 111, 85, 0.12)',
+    borderBottom: `1px solid ${palette.border}`,
+    fontSize: 13,
+    lineHeight: 1.45,
   },
   content: {
     padding: '18px 16px 96px',
@@ -1041,6 +1414,20 @@ const styles = {
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   },
+  secondaryButton: {
+    minHeight: 42,
+    border: `1px solid ${palette.border}`,
+    borderRadius: 8,
+    background: palette.panelSoft,
+    color: palette.gold,
+    padding: '0 12px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    font: 'inherit',
+    cursor: 'pointer',
+  },
   stopButton: {
     background: palette.red,
     color: palette.text,
@@ -1096,9 +1483,6 @@ const styles = {
     color: '#a7d59e',
     fontSize: 13,
     lineHeight: 1.45,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
   },
   statusText: {
     margin: 0,
@@ -1265,6 +1649,28 @@ const styles = {
     font: 'inherit',
     cursor: 'pointer',
   },
+  adminEntryActions: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    gap: 10,
+  },
+  adminEntryButton: {
+    minHeight: 38,
+    border: `1px solid ${palette.border}`,
+    borderRadius: 8,
+    background: palette.panelSoft,
+    color: palette.gold,
+    padding: '0 10px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    font: 'inherit',
+    cursor: 'pointer',
+  },
+  dangerButton: {
+    color: '#f0a58d',
+  },
   detailPanel: {
     borderTop: `1px solid ${palette.border}`,
     paddingTop: 12,
@@ -1390,6 +1796,47 @@ const styles = {
   rankCount: {
     color: palette.goldSoft,
     textAlign: 'right',
+  },
+  currentAudioBox: {
+    border: `1px solid ${palette.border}`,
+    background: palette.panel,
+    borderRadius: 8,
+    padding: 12,
+    display: 'grid',
+    gap: 10,
+  },
+  overlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 20,
+    background: 'rgba(8, 7, 5, 0.72)',
+    display: 'grid',
+    placeItems: 'end center',
+    padding: '18px 12px',
+  },
+  dialog: {
+    width: '100%',
+    maxWidth: 480,
+    maxHeight: '86vh',
+    overflow: 'auto',
+    borderRadius: 8,
+    border: `1px solid ${palette.border}`,
+    background: '#100d08',
+    padding: 16,
+    boxShadow: '0 18px 48px rgba(0,0,0,0.45)',
+  },
+  dialogTop: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 14,
+  },
+  dialogTitle: {
+    margin: 0,
+    color: palette.text,
+    fontSize: 21,
+    lineHeight: 1.2,
   },
   tabBar: {
     position: 'fixed',
