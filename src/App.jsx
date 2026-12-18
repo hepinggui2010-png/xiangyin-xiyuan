@@ -25,14 +25,14 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 const VILLAGES = [
+  '桐荣村',
+  '都团村',
   '溪源村',
   '东溪村',
   '大岭村',
   '鲇坑村',
   '蒋坊村',
   '楚尾村',
-  '桐荣村',
-  '都团村',
   '上坪村',
 ]
 
