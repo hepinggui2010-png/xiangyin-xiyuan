@@ -350,6 +350,7 @@ function App() {
   const [submitStatus, setSubmitStatus] = useState('')
   const [searchText, setSearchText] = useState('')
   const [villageFilter, setVillageFilter] = useState('全部')
+  const [contributorFilter, setContributorFilter] = useState('')
   const [likedIds, setLikedIds] = useState(() => new Set(readLikedEntries()))
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminActive, setAdminActive] = useState(false)
@@ -414,25 +415,46 @@ function App() {
     }
   }, [entries])
 
+  const contributorNames = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          entries
+            .map((entry) => cleanText(entry.contributor))
+            .filter((name) => name && name !== '匿名'),
+        ),
+      ).sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    [entries],
+  )
+
   const filteredEntries = useMemo(() => {
     const keyword = normalize(searchText)
 
     return entries.filter((entry) => {
       const villageLabel = entry.villageLabel || entry.village || ''
+      const contributor = cleanText(entry.contributor) || '匿名'
       const textMatches =
         !keyword ||
         [entry.hanzi, entry.mandarin, entry.pinyin, villageLabel]
           .map(normalize)
           .some((value) => value.includes(keyword))
       const villageMatches = villageFilter === '全部' || villageLabel === villageFilter
-      return textMatches && villageMatches
+      const contributorMatches = !contributorFilter || contributor === contributorFilter
+      return textMatches && villageMatches && contributorMatches
     })
-  }, [entries, searchText, villageFilter])
+  }, [entries, searchText, villageFilter, contributorFilter])
 
   function updateForm(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
     setFormError('')
     setSuccessMessage('')
+  }
+
+  function handleSelectContributor(name) {
+    setContributorFilter(name)
+    setSearchText('')
+    setVillageFilter('全部')
+    setActiveTab('search')
   }
 
   async function handleSubmit(event) {
@@ -462,11 +484,15 @@ function App() {
 
       setSubmitStatus('正在保存词条')
       const { createEntry } = await import('./firebase')
-      await withTimeout(
+      const createdEntry = await withTimeout(
         createEntry({ ...payload, audioUrl: uploadedAudioUrl }),
         25000,
         '词条保存等待太久，请检查 Firebase 权限后再试。',
       )
+      setEntries((current) => [
+        { ...payload, audioUrl: uploadedAudioUrl, id: createdEntry.id },
+        ...current,
+      ])
 
       setForm(EMPTY_FORM)
       recorder.clearRecording()
@@ -592,6 +618,7 @@ function App() {
               submitting={submitting}
               submitStatus={submitStatus}
               recorder={recorder}
+              contributorOptions={contributorNames}
               onChange={updateForm}
               onSubmit={handleSubmit}
             />
@@ -616,18 +643,22 @@ function App() {
               entries={filteredEntries}
               searchText={searchText}
               villageFilter={villageFilter}
+              contributorFilter={contributorFilter}
               likedIds={likedIds}
               adminActive={adminActive}
               deletingId={deletingId}
               onSearch={setSearchText}
               onVillageFilter={setVillageFilter}
+              onClearContributor={() => setContributorFilter('')}
               onLike={handleLike}
               onEdit={setAdminEditing}
               onDelete={handleDeleteEntry}
             />
           )}
 
-          {activeTab === 'stats' && <StatsView stats={stats} />}
+          {activeTab === 'stats' && (
+            <StatsView stats={stats} onSelectContributor={handleSelectContributor} />
+          )}
         </div>
 
         <nav style={styles.tabBar} aria-label="主导航">
@@ -665,6 +696,7 @@ function App() {
         {adminEditing && (
           <EditEntryDialog
             entry={adminEditing}
+            contributorOptions={contributorNames}
             onSave={handleSaveEditedEntry}
             onClose={() => setAdminEditing(null)}
           />
@@ -681,12 +713,13 @@ function RecordView({
   submitting,
   submitStatus,
   recorder,
+  contributorOptions,
   onChange,
   onSubmit,
 }) {
   return (
     <form onSubmit={onSubmit} style={styles.form}>
-      <EntryFields form={form} onChange={onChange} />
+      <EntryFields form={form} onChange={onChange} contributorOptions={contributorOptions} />
 
       <RecorderPanel recorder={recorder} />
 
@@ -702,7 +735,7 @@ function RecordView({
   )
 }
 
-function EntryFields({ form, onChange }) {
+function EntryFields({ form, onChange, contributorOptions = [] }) {
   return (
     <>
       <Field label="汉字" required>
@@ -769,7 +802,13 @@ function EntryFields({ form, onChange }) {
           placeholder="留空则为匿名"
           style={styles.input}
           maxLength={40}
+          list="contributor-name-options"
         />
+        <datalist id="contributor-name-options">
+          {contributorOptions.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
       </Field>
     </>
   )
@@ -879,11 +918,13 @@ function SearchView({
   entries,
   searchText,
   villageFilter,
+  contributorFilter,
   likedIds,
   adminActive,
   deletingId,
   onSearch,
   onVillageFilter,
+  onClearContributor,
   onLike,
   onEdit,
   onDelete,
@@ -912,8 +953,30 @@ function SearchView({
         </select>
       </div>
 
-      <div style={styles.viewTitleRow}>
-        <h2 style={styles.viewTitle}>搜索结果</h2>
+      <div
+        style={{
+          ...styles.viewTitleRow,
+          ...(contributorFilter ? styles.contributorViewTitleRow : null),
+        }}
+      >
+        <h2
+          style={{
+            ...styles.viewTitle,
+            ...(contributorFilter ? styles.contributorViewTitle : null),
+          }}
+        >
+          {contributorFilter ? `${contributorFilter}的词条` : '搜索结果'}
+        </h2>
+        {contributorFilter && (
+          <button
+            type="button"
+            onClick={onClearContributor}
+            style={styles.clearFilterButton}
+          >
+            <X size={15} />
+            显示全部
+          </button>
+        )}
         <span style={styles.countPill}>{entries.length} 条</span>
       </div>
 
@@ -937,7 +1000,7 @@ function SearchView({
   )
 }
 
-function StatsView({ stats }) {
+function StatsView({ stats, onSelectContributor }) {
   const maxVillageCount = Math.max(1, ...stats.villageCounts.map(([, count]) => count))
 
   return (
@@ -981,10 +1044,15 @@ function StatsView({ stats }) {
             {stats.contributorsRank.slice(0, 8).map(([name, count], index) => (
               <div key={name} style={styles.rankRow}>
                 <span style={styles.rankIndex}>{index + 1}</span>
-                <span style={styles.rankName}>
+                <button
+                  type="button"
+                  aria-label={`查看${name}贡献的词条`}
+                  onClick={() => onSelectContributor(name)}
+                  style={styles.rankName}
+                >
                   <UserRound size={16} />
                   {name}
-                </span>
+                </button>
                 <strong style={styles.rankCount}>{count}</strong>
               </div>
             ))}
@@ -1130,7 +1198,7 @@ function makeEditForm(entry) {
   }
 }
 
-function EditEntryDialog({ entry, onSave, onClose }) {
+function EditEntryDialog({ entry, contributorOptions, onSave, onClose }) {
   const [form, setForm] = useState(() => makeEditForm(entry))
   const [removeAudio, setRemoveAudio] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -1193,7 +1261,11 @@ function EditEntryDialog({ entry, onSave, onClose }) {
         </div>
 
         <form onSubmit={handleSave} style={styles.form}>
-          <EntryFields form={form} onChange={updateField} />
+          <EntryFields
+            form={form}
+            onChange={updateField}
+            contributorOptions={contributorOptions}
+          />
           <Field label="日期">
             <input
               value={form.timestamp}
@@ -1785,13 +1857,44 @@ const styles = {
   },
   rankName: {
     minWidth: 0,
-    color: palette.text,
+    color: palette.gold,
+    border: 0,
+    background: 'transparent',
+    padding: 0,
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
+    font: 'inherit',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
+    textDecoration: 'underline',
+    textUnderlineOffset: 3,
+    cursor: 'pointer',
+  },
+  clearFilterButton: {
+    minHeight: 34,
+    border: `1px solid ${palette.border}`,
+    borderRadius: 8,
+    background: palette.panelSoft,
+    color: palette.goldSoft,
+    padding: '0 8px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    font: 'inherit',
+    fontSize: 12,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  contributorViewTitleRow: {
+    flexWrap: 'wrap',
+  },
+  contributorViewTitle: {
+    minWidth: 0,
+    flex: '1 1 100%',
+    overflowWrap: 'anywhere',
   },
   rankCount: {
     color: palette.goldSoft,
