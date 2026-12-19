@@ -142,6 +142,16 @@ function readLikedEntries() {
   }
 }
 
+function playableAudioUrl(url) {
+  try {
+    const parsed = new URL(url)
+    if (parsed.hostname.endsWith('.public.blob.vercel-storage.com')) {
+      return parsed.pathname
+    }
+  } catch {}
+  return url
+}
+
 function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
   const villageCustom = cleanText(form.villageCustom)
   const villageLabel = form.village === '其他' ? villageCustom : form.village
@@ -1079,7 +1089,7 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
           <p style={styles.mandarin}>{entry.mandarin}</p>
         </div>
         {entry.audioUrl ? (
-          <a title="播放发音" href={entry.audioUrl} style={styles.playLink}>
+          <a title="播放发音" href={playableAudioUrl(entry.audioUrl)} style={styles.playLink}>
             <Volume2 size={18} />
           </a>
         ) : (
@@ -1123,7 +1133,7 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
           <span>贡献者：{entry.contributor || '匿名'}</span>
           <span>日期：{entry.timestamp || '未记录'}</span>
           <span>音频：{entry.audioUrl ? '已收录' : '暂无'}</span>
-          {entry.audioUrl && <audio controls src={entry.audioUrl} style={styles.audioPlayer} />}
+          {entry.audioUrl && <audio controls src={playableAudioUrl(entry.audioUrl)} style={styles.audioPlayer} />}
         </div>
       )}
     </article>
@@ -1278,7 +1288,7 @@ function EditEntryDialog({ entry, contributorOptions, onSave, onClose }) {
           {entry.audioUrl && !removeAudio && !recorder.audioUrl && (
             <div style={styles.currentAudioBox}>
               <span style={styles.label}>当前录音</span>
-              <audio src={entry.audioUrl} controls style={styles.audioPlayer} />
+              <audio src={playableAudioUrl(entry.audioUrl)} controls style={styles.audioPlayer} />
               <button type="button" onClick={() => setRemoveAudio(true)} style={styles.secondaryButton}>
                 <Trash2 size={17} />
                 移除录音
