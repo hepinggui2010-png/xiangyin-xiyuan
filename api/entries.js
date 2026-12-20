@@ -11,6 +11,7 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const FIRESTORE_SCOPE = 'https://www.googleapis.com/auth/datastore'
 
 const ENTRY_FIELDS = [
+  'tags',
   'hanzi',
   'mandarin',
   'pinyin',
@@ -25,6 +26,7 @@ const ENTRY_FIELDS = [
 ]
 
 const EDITABLE_FIELDS = [
+  'tags',
   'hanzi',
   'mandarin',
   'pinyin',
@@ -141,6 +143,7 @@ function hasServiceAccount() {
 }
 
 function toFirestoreScalar(value, field) {
+  if (field === 'tags') return toFirestoreTags(value)
   if (field === 'audioUrl') {
     return value ? { stringValue: stringValue(value) } : { nullValue: null }
   }
@@ -152,8 +155,18 @@ function toFirestoreScalar(value, field) {
   return { stringValue: stringValue(value) }
 }
 
+function toFirestoreTags(value) {
+  const tags = Array.isArray(value)
+    ? [...new Set(value.filter((tag) => typeof tag === 'string')
+      .map((tag) => tag.trim().replace(/^#+/, ''))
+      .filter((tag) => tag && tag.length <= 60 && !/[#\s]/.test(tag)))]
+    : []
+  return { arrayValue: { values: tags.map((tag) => ({ stringValue: tag })) } }
+}
+
 function toFirestoreFields(entry) {
   return {
+    tags: toFirestoreTags(entry.tags),
     hanzi: { stringValue: stringValue(entry.hanzi).slice(0, 40) },
     mandarin: { stringValue: stringValue(entry.mandarin).slice(0, 160) },
     pinyin: { stringValue: stringValue(entry.pinyin).slice(0, 120) },
@@ -179,6 +192,7 @@ function toEditableFirestoreFields(entry) {
 
 function fromFirestoreValue(value) {
   if (!value) return null
+  if ('arrayValue' in value) return (value.arrayValue.values || []).map(fromFirestoreValue)
   if ('stringValue' in value) return value.stringValue
   if ('integerValue' in value) return Number(value.integerValue)
   if ('doubleValue' in value) return Number(value.doubleValue)
@@ -271,8 +285,17 @@ function validateEntryId(entryId) {
 }
 
 async function listEntries(response) {
-  const body = await firestoreFetch('/entries?pageSize=200')
-  const entries = (body.documents || [])
+  const documents = []
+  let pageToken = ''
+  do {
+    const query = new URLSearchParams({ pageSize: '200' })
+    if (pageToken) query.set('pageToken', pageToken)
+    const body = await firestoreFetch('/entries?' + query.toString())
+    documents.push(...(body.documents || []))
+    pageToken = body.nextPageToken || ''
+  } while (pageToken)
+
+  const entries = documents
     .map(fromFirestoreDocument)
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
 
