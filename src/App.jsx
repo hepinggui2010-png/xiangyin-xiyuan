@@ -37,6 +37,8 @@ const VILLAGES = [
 ]
 
 const EMPTY_FORM = {
+  tags: [],
+  tagInput: '',
   hanzi: '',
   mandarin: '',
   pinyin: '',
@@ -157,6 +159,7 @@ function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
   const villageLabel = form.village === '其他' ? villageCustom : form.village
 
   return {
+    tags: collectTags(form.tags, form.tagInput),
     hanzi: cleanText(form.hanzi),
     mandarin: cleanText(form.mandarin),
     pinyin: cleanText(form.pinyin),
@@ -169,6 +172,14 @@ function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
     timestamp: todayString(new Date(createdAt)),
     createdAt,
   }
+}
+
+function collectTags(tags, input = '') {
+  const candidates = [...(Array.isArray(tags) ? tags : []), ...String(input).split(/[\s,，#]+/)]
+  return [...new Set(candidates
+    .filter((tag) => typeof tag === 'string')
+    .map((tag) => tag.trim().replace(/^#+/, ''))
+    .filter((tag) => tag && tag.length <= 60 && !tag.includes('#')))]
 }
 
 function useRecorder() {
@@ -407,6 +418,7 @@ function App() {
   const stats = useMemo(() => {
     const villageCounts = new Map()
     const contributorCounts = new Map()
+    const tagCounts = new Map()
 
     entries.forEach((entry) => {
       const village = entry.villageLabel || entry.village || '未标注'
@@ -414,6 +426,9 @@ function App() {
 
       const contributor = entry.contributor || '匿名'
       contributorCounts.set(contributor, (contributorCounts.get(contributor) || 0) + 1)
+      collectTags(entry.tags).forEach((tag) => {
+        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)
+      })
     })
 
     return {
@@ -422,8 +437,11 @@ function App() {
       contributors: contributorCounts.size,
       villageCounts: Array.from(villageCounts.entries()).sort((a, b) => b[1] - a[1]),
       contributorsRank: Array.from(contributorCounts.entries()).sort((a, b) => b[1] - a[1]),
+      tagCounts: Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN')),
     }
   }, [entries])
+
+  const tagOptions = useMemo(() => stats.tagCounts.map(([tag]) => tag), [stats])
 
   const contributorNames = useMemo(
     () =>
@@ -629,6 +647,7 @@ function App() {
               submitStatus={submitStatus}
               recorder={recorder}
               contributorOptions={contributorNames}
+              tagOptions={tagOptions}
               onChange={updateForm}
               onSubmit={handleSubmit}
             />
@@ -707,6 +726,7 @@ function App() {
           <EditEntryDialog
             entry={adminEditing}
             contributorOptions={contributorNames}
+            tagOptions={tagOptions}
             onSave={handleSaveEditedEntry}
             onClose={() => setAdminEditing(null)}
           />
@@ -724,12 +744,13 @@ function RecordView({
   submitStatus,
   recorder,
   contributorOptions,
+  tagOptions,
   onChange,
   onSubmit,
 }) {
   return (
     <form onSubmit={onSubmit} style={styles.form}>
-      <EntryFields form={form} onChange={onChange} contributorOptions={contributorOptions} />
+      <EntryFields form={form} onChange={onChange} contributorOptions={contributorOptions} tagOptions={tagOptions} />
 
       <RecorderPanel recorder={recorder} />
 
@@ -745,7 +766,7 @@ function RecordView({
   )
 }
 
-function EntryFields({ form, onChange, contributorOptions = [] }) {
+function EntryFields({ form, onChange, contributorOptions = [], tagOptions = [] }) {
   return (
     <>
       <Field label="汉字" required>
@@ -820,7 +841,61 @@ function EntryFields({ form, onChange, contributorOptions = [] }) {
           ))}
         </datalist>
       </Field>
+      <TagField form={form} onChange={onChange} options={tagOptions} />
     </>
+  )
+}
+
+function TagField({ form, onChange, options }) {
+  const tags = Array.isArray(form.tags) ? form.tags : []
+  function addTags() {
+    onChange('tags', collectTags(tags, form.tagInput))
+    onChange('tagInput', '')
+  }
+  return (
+    <div style={styles.field}>
+      <label style={styles.field}>
+        <span style={styles.label}>标签</span>
+        <input
+          value={form.tagInput || ''}
+          onChange={(event) => onChange('tagInput', event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              addTags()
+            }
+          }}
+          placeholder="输入或选择标签"
+          style={styles.input}
+        />
+      </label>
+      <small style={styles.label}>使用#+標籤名為你要保存的詞條做標記，比如地名就寫「#地名」</small>
+      {options.some((tag) => !tags.includes(tag)) && (
+        <select
+          value=""
+          aria-label="选择已有标签"
+          style={styles.input}
+          onChange={(event) => onChange('tags', collectTags([...tags, event.target.value]))}
+        >
+          <option value="">选择已有标签</option>
+          {options.filter((tag) => !tags.includes(tag)).map((tag) => (
+            <option key={tag} value={tag}>#{tag}</option>
+          ))}
+        </select>
+      )}
+      <button type="button" onClick={addTags} disabled={!form.tagInput?.trim()} style={styles.secondaryButton}>
+        添加标签
+      </button>
+      <div style={styles.tagList}>
+        {tags.map((tag) => (
+          <button key={tag} type="button" aria-label={'移除标签 ' + tag}
+            onClick={() => onChange('tags', tags.filter((item) => item !== tag))}
+            style={styles.tagChip}>
+            #{tag} <X size={14} />
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -1069,6 +1144,22 @@ function StatsView({ stats, onSelectContributor }) {
           </div>
         )}
       </section>
+
+      <section style={styles.flatPanel}>
+        <h2 style={styles.viewTitle}>标签词条统计</h2>
+        {stats.tagCounts.length === 0 ? (
+          <EmptyState text="还没有标签。" />
+        ) : (
+          <div style={styles.rankList}>
+            {stats.tagCounts.map(([tag, count]) => (
+              <div key={tag} style={styles.tagStatRow}>
+                <span style={styles.tagStatName}>#{tag}</span>
+                <strong style={styles.rankCount}>{count} 条</strong>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </section>
   )
 }
@@ -1087,6 +1178,13 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
           </div>
           {entry.pinyin && <p style={styles.pinyin}>{entry.pinyin}</p>}
           <p style={styles.mandarin}>{entry.mandarin}</p>
+          {collectTags(entry.tags).length > 0 && (
+            <div style={styles.tagList}>
+              {collectTags(entry.tags).map((tag) => (
+                <span key={tag} style={styles.tagChip}>#{tag}</span>
+              ))}
+            </div>
+          )}
         </div>
         {entry.audioUrl ? (
           <a title="播放发音" href={playableAudioUrl(entry.audioUrl)} style={styles.playLink}>
@@ -1198,6 +1296,8 @@ function makeEditForm(entry) {
   const isOther = village === '其他' || !isKnownVillage
 
   return {
+    tags: collectTags(entry.tags),
+    tagInput: '',
     hanzi: entry.hanzi || '',
     mandarin: entry.mandarin || '',
     pinyin: entry.pinyin || '',
@@ -1208,7 +1308,7 @@ function makeEditForm(entry) {
   }
 }
 
-function EditEntryDialog({ entry, contributorOptions, onSave, onClose }) {
+function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClose }) {
   const [form, setForm] = useState(() => makeEditForm(entry))
   const [removeAudio, setRemoveAudio] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -1233,6 +1333,7 @@ function EditEntryDialog({ entry, contributorOptions, onSave, onClose }) {
     const villageLabel = form.village === '其他' ? villageCustom : form.village
     const nextEntry = {
       ...entry,
+      tags: collectTags(form.tags, form.tagInput),
       hanzi: cleanText(form.hanzi),
       mandarin: cleanText(form.mandarin),
       pinyin: cleanText(form.pinyin),
@@ -1275,6 +1376,7 @@ function EditEntryDialog({ entry, contributorOptions, onSave, onClose }) {
             form={form}
             onChange={updateField}
             contributorOptions={contributorOptions}
+            tagOptions={tagOptions}
           />
           <Field label="日期">
             <input
@@ -1348,6 +1450,36 @@ function EmptyState({ text }) {
 }
 
 const styles = {
+  tagStatRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 40,
+    borderBottom: '1px solid #2a2310',
+  },
+  tagStatName: {
+    color: '#D4AF37',
+    overflowWrap: 'anywhere',
+    minWidth: 0,
+  },
+  tagList: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tagChip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    border: '1px solid #2a2310',
+    borderRadius: 8,
+    background: '#1d170d',
+    color: '#D4AF37',
+    padding: '6px 10px',
+    font: 'inherit',
+    cursor: 'pointer',
+  },
   page: {
     minHeight: '100vh',
     background:
