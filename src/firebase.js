@@ -4,7 +4,7 @@ async function readJson(response) {
   try {
     return text ? JSON.parse(text) : {}
   } catch {
-    return { error: text || 'Request failed.' }
+    throw new Error('词条服务暂时无法响应（HTTP ' + response.status + '），请刷新词库确认是否已保存。')
   }
 }
 

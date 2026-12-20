@@ -350,10 +350,16 @@ async function uploadAudioBlob(audioBlob, hanzi) {
       data: base64Audio,
     }),
   })
-  const uploadResult = await uploadResponse.json()
+  const uploadText = await uploadResponse.text()
+  let uploadResult
+  try {
+    uploadResult = JSON.parse(uploadText)
+  } catch {
+    throw new Error('录音上传服务暂时无法响应（HTTP ' + uploadResponse.status + '），请稍后再试。')
+  }
 
-  if (!uploadResponse.ok) {
-    throw new Error(uploadResult.error || '录音上传失败')
+  if (!uploadResponse.ok || !uploadResult?.url) {
+    throw new Error(uploadResult?.error || '录音上传失败')
   }
 
   return uploadResult.url
