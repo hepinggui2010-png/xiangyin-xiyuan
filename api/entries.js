@@ -15,6 +15,7 @@ const ENTRY_FIELDS = [
   'hanzi',
   'mandarin',
   'pinyin',
+  'ipa',
   'village',
   'villageCustom',
   'villageLabel',
@@ -31,6 +32,7 @@ const EDITABLE_FIELDS = [
   'hanzi',
   'mandarin',
   'pinyin',
+  'ipa',
   'village',
   'villageCustom',
   'villageLabel',
@@ -181,6 +183,7 @@ function toFirestoreFields(entry) {
     hanzi: { stringValue: stringValue(entry.hanzi).slice(0, 40) },
     mandarin: { stringValue: stringValue(entry.mandarin).slice(0, 1600) },
     pinyin: { stringValue: stringValue(entry.pinyin).slice(0, 120) },
+    ipa: { stringValue: stringValue(entry.ipa).slice(0, 240) },
     village: { stringValue: stringValue(entry.village).slice(0, 20) },
     villageCustom: { stringValue: stringValue(entry.villageCustom).slice(0, 60) },
     villageLabel: { stringValue: stringValue(entry.villageLabel).slice(0, 60) },
@@ -291,11 +294,11 @@ function validateEntry(entry) {
 
 function pronunciationsFor(entry) {
   if (Array.isArray(entry.pronunciations) && entry.pronunciations.length) return entry.pronunciations
-  if (!entry.audioUrl) return []
+  if (!entry.audioUrl && !entry.ipa) return []
   return [{
     id: `legacy-${entry.id}`, audioUrl: entry.audioUrl || null,
     villageLabel: entry.villageLabel || entry.village || '未标注',
-    pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名',
+    pinyin: entry.pinyin || '', ipa: entry.ipa || '', contributor: entry.contributor || '匿名',
     createdAt: Number(entry.createdAt) || 0,
   }]
 }
@@ -325,6 +328,7 @@ async function addPronunciation(request, response) {
   const pronunciation = {
     id: crypto.randomUUID(), audioUrl, villageLabel,
     pinyin: stringValue(item.pinyin).slice(0, 120),
+    ipa: stringValue(item.ipa).slice(0, 240),
     contributor: stringValue(item.contributor).slice(0, 40) || '匿名', createdAt: Date.now(),
   }
   // Compare the document version so simultaneous contributions cannot overwrite each other.
@@ -448,14 +452,19 @@ async function updateEntry(request, response) {
   const fields = toEditableFirestoreFields(entry)
   if (Array.isArray(current.pronunciations) && current.pronunciations.length) {
     const versions = current.pronunciations.flatMap((version) => {
-      if (!current.audioUrl || version.audioUrl !== current.audioUrl) return [version]
-      if (!entry.audioUrl) return []
-      return [{ ...version, audioUrl: entry.audioUrl, villageLabel: entry.villageLabel,
-        pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名' }]
+      const updated = { ...version }
+      if (version.id && Object.prototype.hasOwnProperty.call(entry.versionIpa || {}, version.id)) {
+        updated.ipa = stringValue(entry.versionIpa[version.id]).slice(0, 240)
+      }
+      const isPrimary = version.id === `legacy-${entryId}` || (current.audioUrl && version.audioUrl === current.audioUrl)
+      if (!isPrimary) return [updated]
+      if (!entry.audioUrl && !entry.ipa) return []
+      return [{ ...updated, audioUrl: entry.audioUrl, villageLabel: entry.villageLabel,
+        pinyin: entry.pinyin || '', ipa: stringValue(entry.ipa).slice(0, 240), contributor: entry.contributor || '匿名' }]
     })
-    if (entry.audioUrl && !current.audioUrl) {
+    if (entry.audioUrl && !current.audioUrl && !versions.some((version) => version.id === `legacy-${entryId}`)) {
       versions.unshift({ id: crypto.randomUUID(), audioUrl: entry.audioUrl, villageLabel: entry.villageLabel,
-        pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名', createdAt: current.createdAt || Date.now() })
+        pinyin: entry.pinyin || '', ipa: stringValue(entry.ipa).slice(0, 240), contributor: entry.contributor || '匿名', createdAt: current.createdAt || Date.now() })
     }
     fields.pronunciations = toFirestoreValue(versions)
   }
