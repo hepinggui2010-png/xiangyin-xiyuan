@@ -19,6 +19,7 @@ service cloud.firestore {
       'villageCustom',
       'villageLabel',
       'contributor',
+      'tags',
       'audioUrl',
       'likes',
       'timestamp',
@@ -56,8 +57,9 @@ service cloud.firestore {
   function isValidEntry() {
     return hasOnlyEntryFields() &&
       hasRequiredEntryFields() &&
+      (!('tags' in request.resource.data) || request.resource.data.tags is list) &&
       shortString('hanzi', 40) &&
-      shortString('mandarin', 160) &&
+      shortString('mandarin', 1600) &&
       optionalString('pinyin', 120) &&
       shortString('village', 20) &&
       optionalString('villageCustom', 60) &&
