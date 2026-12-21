@@ -15,6 +15,7 @@ service cloud.firestore {
       'hanzi',
       'mandarin',
       'pinyin',
+      'ipa',
       'village',
       'villageCustom',
       'villageLabel',
@@ -61,6 +62,7 @@ service cloud.firestore {
       shortString('hanzi', 40) &&
       shortString('mandarin', 1600) &&
       optionalString('pinyin', 120) &&
+      (!('ipa' in request.resource.data) || optionalString('ipa', 240)) &&
       shortString('village', 20) &&
       optionalString('villageCustom', 60) &&
       shortString('villageLabel', 60) &&
