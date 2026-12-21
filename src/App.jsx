@@ -45,6 +45,7 @@ const EMPTY_FORM = {
   hanzi: '',
   mandarin: '',
   pinyin: '',
+  ipa: '',
   village: VILLAGES[0],
   villageCustom: '',
   contributor: '',
@@ -137,10 +138,10 @@ function formatSeconds(seconds) {
 
 function pronunciationsFor(entry) {
   if (Array.isArray(entry.pronunciations) && entry.pronunciations.length) return entry.pronunciations
-  if (!entry.audioUrl) return []
+  if (!entry.audioUrl && !entry.ipa) return []
   return [{ id: `legacy-${entry.id}`, audioUrl: entry.audioUrl,
     villageLabel: entry.villageLabel || entry.village || '未标注',
-    pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名', createdAt: entry.createdAt || 0 }]
+    pinyin: entry.pinyin || '', ipa: entry.ipa || '', contributor: entry.contributor || '匿名', createdAt: entry.createdAt || 0 }]
 }
 
 function readLikedEntries() {
@@ -170,6 +171,7 @@ function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
     hanzi: cleanText(form.hanzi),
     mandarin: cleanText(form.mandarin),
     pinyin: cleanText(form.pinyin),
+    ipa: cleanText(form.ipa),
     village: form.village,
     villageCustom,
     villageLabel,
@@ -479,9 +481,9 @@ function App() {
       const villageLabel = entry.villageLabel || entry.village || ''
       const contributor = cleanText(entry.contributor) || '匿名'
       const versions = pronunciationsFor(entry)
-      const textMatches = matchesSearch([entry.hanzi, entry.mandarin, entry.pinyin, villageLabel,
+      const textMatches = matchesSearch([entry.hanzi, entry.mandarin, entry.pinyin, entry.ipa, villageLabel,
         ...collectTags(entry.tags),
-        ...versions.flatMap((item) => [item.pinyin, item.villageLabel])], searchText)
+        ...versions.flatMap((item) => [item.pinyin, item.ipa, item.villageLabel])], searchText)
       const villageMatches = villageFilter === '全部' || villageLabel === villageFilter || versions.some((item) => item.villageLabel === villageFilter)
       const contributorMatches = !contributorFilter || contributor === contributorFilter || versions.some((item) => item.contributor === contributorFilter)
       const tagMatches = !tagFilter || collectTags(entry.tags).includes(tagFilter)
@@ -866,6 +868,11 @@ function EntryFields({ form, onChange, contributorOptions = [], tagOptions = [] 
         </Field>
       </div>
 
+      <Field label="IPA国际音标">
+        <input value={form.ipa || ''} onChange={(event) => onChange('ipa', event.target.value)}
+          placeholder="可留空，之后补充" style={styles.input} maxLength={240} />
+      </Field>
+
       {form.village === '其他' && (
         <Field label="自然村名称" required>
           <input
@@ -1247,6 +1254,8 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
             <span style={styles.villageTag}>{village}</span>
           </div>
           {!versions.length && entry.pinyin && <p style={styles.pinyin}>{entry.pinyin}</p>}
+          {!entry.audioUrl && !versions.some((item) => item.id === `legacy-${entry.id}`) &&
+            <p style={styles.pinyin}>IPA：{entry.ipa || ''}</p>}
           <p style={styles.mandarin}>{entry.mandarin}</p>
           {collectTags(entry.tags).length > 0 && (
             <div style={styles.tagList}>
@@ -1267,6 +1276,7 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
               {villageCounts.get(item.villageLabel) > 1 && <span>· {item.contributor || '匿名'}</span>}
             </div>
             {item.pinyin && <p style={styles.pinyin}>{item.pinyin}</p>}
+            <p style={styles.pinyin}>IPA：{item.ipa || ''}</p>
             {item.audioUrl ? <audio controls preload="none" src={playableAudioUrl(item.audioUrl)} style={styles.audioPlayer} /> :
               <span style={styles.label}>暂无录音</span>}
           </div>
@@ -1382,6 +1392,7 @@ function makeEditForm(entry) {
     hanzi: entry.hanzi || '',
     mandarin: entry.mandarin || '',
     pinyin: entry.pinyin || '',
+    ipa: entry.ipa || '',
     village: isOther ? '其他' : village,
     villageCustom: entry.villageCustom || (isOther ? entry.villageLabel || village : ''),
     contributor: entry.contributor || '',
@@ -1394,6 +1405,7 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
   const [village, setVillage] = useState(initialVillage)
   const [custom, setCustom] = useState(initialVillage === '其他' ? entry.villageLabel || '' : '')
   const [pinyin, setPinyin] = useState('')
+  const [ipa, setIpa] = useState('')
   const [contributor, setContributor] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -1409,7 +1421,7 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
     setSaving(true)
     setError('')
     try {
-      await onSave(entry, { villageLabel, pinyin: cleanText(pinyin), contributor: cleanText(contributor) || '匿名' }, recorder.audioBlob)
+      await onSave(entry, { villageLabel, pinyin: cleanText(pinyin), ipa: cleanText(ipa), contributor: cleanText(contributor) || '匿名' }, recorder.audioBlob)
     } catch (err) {
       setError(err.message || '保存发音失败，请重试。')
     } finally {
@@ -1433,6 +1445,7 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
           <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={60} style={styles.input} />
         </Field>}
         <Field label="拼音 / 注音"><input value={pinyin} onChange={(e) => setPinyin(e.target.value)} maxLength={120} style={styles.input} placeholder="可选" /></Field>
+        <Field label="IPA国际音标"><input value={ipa} onChange={(e) => setIpa(e.target.value)} maxLength={240} style={styles.input} placeholder="可留空，之后补充" /></Field>
         <Field label="贡献者姓名"><input value={contributor} onChange={(e) => setContributor(e.target.value)} maxLength={40} list="pronunciation-names" style={styles.input} placeholder="留空则为匿名" /></Field>
         <datalist id="pronunciation-names">{contributorOptions.map((name) => <option key={name} value={name} />)}</datalist>
         <RecorderPanel recorder={recorder} />
@@ -1484,6 +1497,7 @@ function MergeDialog({ target, entries, onSave, onClose }) {
 
 function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClose }) {
   const [form, setForm] = useState(() => makeEditForm(entry))
+  const [versionIpa, setVersionIpa] = useState({})
   const [removeAudio, setRemoveAudio] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -1491,6 +1505,7 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
 
   useEffect(() => {
     setForm(makeEditForm(entry))
+    setVersionIpa({})
     setRemoveAudio(false)
     setError('')
     recorder.clearRecording()
@@ -1511,6 +1526,8 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
       hanzi: cleanText(form.hanzi),
       mandarin: cleanText(form.mandarin),
       pinyin: cleanText(form.pinyin),
+      ipa: cleanText(form.ipa),
+      versionIpa,
       village: form.village,
       villageCustom,
       villageLabel,
@@ -1552,6 +1569,18 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
             contributorOptions={contributorOptions}
             tagOptions={tagOptions}
           />
+          {Array.isArray(entry.pronunciations) && entry.pronunciations.length > 0 && (
+            <div style={styles.versionList}>
+              <span style={styles.label}>各版本 IPA 国际音标</span>
+              {entry.pronunciations.filter((version) => version.id && version.id !== `legacy-${entry.id}` &&
+                (!entry.audioUrl || version.audioUrl !== entry.audioUrl)).map((version) => (
+                <Field key={version.id} label={`${version.villageLabel || '未标注'} · ${version.contributor || '匿名'}`}>
+                  <input value={versionIpa[version.id] ?? version.ipa ?? ''} maxLength={240} style={styles.input}
+                    placeholder="可留空" onChange={(event) => setVersionIpa((current) => ({ ...current, [version.id]: event.target.value }))} />
+                </Field>
+              ))}
+            </div>
+          )}
           <Field label="日期">
             <input
               value={form.timestamp}
