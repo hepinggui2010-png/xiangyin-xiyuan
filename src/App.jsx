@@ -480,6 +480,7 @@ function App() {
       const contributor = cleanText(entry.contributor) || '匿名'
       const versions = pronunciationsFor(entry)
       const textMatches = matchesSearch([entry.hanzi, entry.mandarin, entry.pinyin, villageLabel,
+        ...collectTags(entry.tags),
         ...versions.flatMap((item) => [item.pinyin, item.villageLabel])], searchText)
       const villageMatches = villageFilter === '全部' || villageLabel === villageFilter || versions.some((item) => item.villageLabel === villageFilter)
       const contributorMatches = !contributorFilter || contributor === contributorFilter || versions.some((item) => item.contributor === contributorFilter)
@@ -1081,7 +1082,7 @@ function SearchView({
             value={searchText}
             onChange={(event) => onSearch(event.target.value)}
             maxLength={100}
-            placeholder="汉字、释义、拼音、村名"
+            placeholder="汉字、释义、拼音、村名、分类"
             style={styles.searchInput}
           />
         </label>
