@@ -80,3 +80,17 @@ export function deleteEntry(entryId, adminPassword) {
     body: JSON.stringify({ action: 'delete', id: entryId, adminPassword }),
   })
 }
+
+export function addPronunciation(entryId, pronunciation) {
+  return apiRequest('/api/entries', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'addPronunciation', id: entryId, pronunciation }),
+  })
+}
+
+export function mergeEntries(targetId, sourceId, adminPassword) {
+  return apiRequest('/api/entries', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'merge', targetId, sourceId, adminPassword }),
+  })
+}

@@ -9,7 +9,6 @@ import {
   Lock,
   LogOut,
   Mic,
-  Pause,
   Pencil,
   RotateCcw,
   Save,
@@ -20,9 +19,13 @@ import {
   Trash2,
   UserRound,
   Volume2,
+  Plus,
+  GitMerge,
+  Tag,
   X,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { matchesSearch } from './search'
 
 const VILLAGES = [
   '桐荣村',
@@ -132,8 +135,12 @@ function formatSeconds(seconds) {
   return `${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
 
-function normalize(value) {
-  return String(value || '').trim().toLowerCase()
+function pronunciationsFor(entry) {
+  if (Array.isArray(entry.pronunciations) && entry.pronunciations.length) return entry.pronunciations
+  if (!entry.audioUrl) return []
+  return [{ id: `legacy-${entry.id}`, audioUrl: entry.audioUrl,
+    villageLabel: entry.villageLabel || entry.village || '未标注',
+    pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名', createdAt: entry.createdAt || 0 }]
 }
 
 function readLikedEntries() {
@@ -378,6 +385,7 @@ function App() {
   const [searchText, setSearchText] = useState('')
   const [villageFilter, setVillageFilter] = useState('全部')
   const [contributorFilter, setContributorFilter] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
   const [likedIds, setLikedIds] = useState(() => new Set(readLikedEntries()))
   const [adminOpen, setAdminOpen] = useState(false)
   const [adminActive, setAdminActive] = useState(false)
@@ -386,6 +394,8 @@ function App() {
   const [adminNotice, setAdminNotice] = useState('')
   const [adminVerifying, setAdminVerifying] = useState(false)
   const [adminEditing, setAdminEditing] = useState(null)
+  const [pronunciationEntry, setPronunciationEntry] = useState(null)
+  const [mergeTarget, setMergeTarget] = useState(null)
   const [deletingId, setDeletingId] = useState('')
 
   const recorder = useRecorder()
@@ -428,10 +438,12 @@ function App() {
 
     entries.forEach((entry) => {
       const village = entry.villageLabel || entry.village || '未标注'
-      villageCounts.set(village, (villageCounts.get(village) || 0) + 1)
-
       const contributor = entry.contributor || '匿名'
-      contributorCounts.set(contributor, (contributorCounts.get(contributor) || 0) + 1)
+      const versions = pronunciationsFor(entry)
+      new Set([village, ...versions.map((item) => item.villageLabel).filter(Boolean)]).forEach((name) =>
+        villageCounts.set(name, (villageCounts.get(name) || 0) + 1))
+      new Set([contributor, ...versions.map((item) => item.contributor || '匿名')]).forEach((name) =>
+        contributorCounts.set(name, (contributorCounts.get(name) || 0) + 1))
       collectTags(entry.tags).forEach((tag) => {
         tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)
       })
@@ -454,7 +466,8 @@ function App() {
       Array.from(
         new Set(
           entries
-            .map((entry) => cleanText(entry.contributor))
+            .flatMap((entry) => [entry.contributor, ...pronunciationsFor(entry).map((item) => item.contributor)])
+            .map(cleanText)
             .filter((name) => name && name !== '匿名'),
         ),
       ).sort((a, b) => a.localeCompare(b, 'zh-CN')),
@@ -462,21 +475,18 @@ function App() {
   )
 
   const filteredEntries = useMemo(() => {
-    const keyword = normalize(searchText)
-
     return entries.filter((entry) => {
       const villageLabel = entry.villageLabel || entry.village || ''
       const contributor = cleanText(entry.contributor) || '匿名'
-      const textMatches =
-        !keyword ||
-        [entry.hanzi, entry.mandarin, entry.pinyin, villageLabel]
-          .map(normalize)
-          .some((value) => value.includes(keyword))
-      const villageMatches = villageFilter === '全部' || villageLabel === villageFilter
-      const contributorMatches = !contributorFilter || contributor === contributorFilter
-      return textMatches && villageMatches && contributorMatches
+      const versions = pronunciationsFor(entry)
+      const textMatches = matchesSearch([entry.hanzi, entry.mandarin, entry.pinyin, villageLabel,
+        ...versions.flatMap((item) => [item.pinyin, item.villageLabel])], searchText)
+      const villageMatches = villageFilter === '全部' || villageLabel === villageFilter || versions.some((item) => item.villageLabel === villageFilter)
+      const contributorMatches = !contributorFilter || contributor === contributorFilter || versions.some((item) => item.contributor === contributorFilter)
+      const tagMatches = !tagFilter || collectTags(entry.tags).includes(tagFilter)
+      return textMatches && villageMatches && contributorMatches && tagMatches
     })
-  }, [entries, searchText, villageFilter, contributorFilter])
+  }, [entries, searchText, villageFilter, contributorFilter, tagFilter])
 
   function updateForm(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -486,9 +496,34 @@ function App() {
 
   function handleSelectContributor(name) {
     setContributorFilter(name)
+    setTagFilter('')
     setSearchText('')
     setVillageFilter('全部')
     setActiveTab('search')
+  }
+
+  function handleSelectTag(tag) {
+    setTagFilter(tag)
+    setContributorFilter('')
+    setSearchText('')
+    setVillageFilter('全部')
+    setActiveTab('search')
+  }
+
+  async function savePronunciation(entry, details, blob) {
+    const audioUrl = await uploadAudioBlob(blob, entry.hanzi)
+    const { addPronunciation } = await import('./firebase')
+    const result = await addPronunciation(entry.id, { ...details, audioUrl })
+    setEntries((current) => current.map((item) => item.id === entry.id ? result.entry : item))
+    setPronunciationEntry(null)
+  }
+
+  async function handleMerge(sourceId) {
+    const { mergeEntries } = await import('./firebase')
+    const result = await mergeEntries(mergeTarget.id, sourceId, adminPassword)
+    setEntries((current) => current.filter((item) => item.id !== sourceId)
+      .map((item) => item.id === mergeTarget.id ? result.entry : item))
+    setMergeTarget(null)
   }
 
   async function handleSubmit(event) {
@@ -580,6 +615,7 @@ function App() {
     setAdminPassword('')
     setAdminNotice('')
     setAdminEditing(null)
+    setMergeTarget(null)
   }
 
   async function handleSaveEditedEntry(nextEntry, audioBlob, removeAudio) {
@@ -670,6 +706,8 @@ function App() {
               onLike={handleLike}
               onEdit={setAdminEditing}
               onDelete={handleDeleteEntry}
+              onPronunciation={setPronunciationEntry}
+              onMerge={setMergeTarget}
             />
           )}
 
@@ -679,20 +717,23 @@ function App() {
               searchText={searchText}
               villageFilter={villageFilter}
               contributorFilter={contributorFilter}
+              tagFilter={tagFilter}
               likedIds={likedIds}
               adminActive={adminActive}
               deletingId={deletingId}
-              onSearch={setSearchText}
-              onVillageFilter={setVillageFilter}
-              onClearContributor={() => setContributorFilter('')}
+              onSearch={(value) => { setSearchText(value); setContributorFilter(''); setTagFilter('') }}
+              onVillageFilter={(value) => { setVillageFilter(value); setContributorFilter(''); setTagFilter('') }}
+              onClearContributor={() => { setContributorFilter(''); setTagFilter('') }}
               onLike={handleLike}
               onEdit={setAdminEditing}
               onDelete={handleDeleteEntry}
+              onPronunciation={setPronunciationEntry}
+              onMerge={setMergeTarget}
             />
           )}
 
           {activeTab === 'stats' && (
-            <StatsView stats={stats} onSelectContributor={handleSelectContributor} />
+            <StatsView stats={stats} onSelectContributor={handleSelectContributor} onSelectTag={handleSelectTag} />
           )}
         </div>
 
@@ -737,6 +778,10 @@ function App() {
             onClose={() => setAdminEditing(null)}
           />
         )}
+        {pronunciationEntry && <PronunciationDialog entry={pronunciationEntry}
+          contributorOptions={contributorNames} onSave={savePronunciation} onClose={() => setPronunciationEntry(null)} />}
+        {mergeTarget && adminActive && <MergeDialog target={mergeTarget} entries={entries}
+          onSave={handleMerge} onClose={() => setMergeTarget(null)} />}
       </section>
     </main>
   )
@@ -791,7 +836,7 @@ function EntryFields({ form, onChange, contributorOptions = [], tagOptions = [] 
           onChange={(event) => onChange('mandarin', event.target.value)}
           placeholder="例：吃饭"
           style={{ ...styles.input, ...styles.textarea }}
-          maxLength={160}
+          maxLength={1600}
         />
       </Field>
 
@@ -875,7 +920,7 @@ function TagField({ form, onChange, options }) {
           style={styles.input}
         />
       </label>
-      <small style={styles.label}>使用#+標籤名為你要保存的詞條做標記，比如地名就寫「#地名」</small>
+      <small style={styles.label}>使用#+标签名为你要保存的词条做标记，比如地名就写「#地名」</small>
       {options.some((tag) => !tags.includes(tag)) && (
         <select
           value=""
@@ -968,6 +1013,8 @@ function LibraryView({
   onLike,
   onEdit,
   onDelete,
+  onPronunciation,
+  onMerge,
 }) {
   if (loading) {
     return (
@@ -998,6 +1045,8 @@ function LibraryView({
             onLike={() => onLike(entry.id)}
             onEdit={() => onEdit(entry)}
             onDelete={() => onDelete(entry)}
+            onPronunciation={() => onPronunciation(entry)}
+            onMerge={() => onMerge(entry)}
           />
         ))
       )}
@@ -1010,6 +1059,7 @@ function SearchView({
   searchText,
   villageFilter,
   contributorFilter,
+  tagFilter,
   likedIds,
   adminActive,
   deletingId,
@@ -1019,6 +1069,8 @@ function SearchView({
   onLike,
   onEdit,
   onDelete,
+  onPronunciation,
+  onMerge,
 }) {
   return (
     <section style={styles.stack}>
@@ -1028,6 +1080,7 @@ function SearchView({
           <input
             value={searchText}
             onChange={(event) => onSearch(event.target.value)}
+            maxLength={100}
             placeholder="汉字、释义、拼音、村名"
             style={styles.searchInput}
           />
@@ -1056,9 +1109,9 @@ function SearchView({
             ...(contributorFilter ? styles.contributorViewTitle : null),
           }}
         >
-          {contributorFilter ? `${contributorFilter}的词条` : '搜索结果'}
+          {contributorFilter ? `${contributorFilter}的词条` : tagFilter ? `#${tagFilter} 的词条` : '搜索结果'}
         </h2>
-        {contributorFilter && (
+        {(contributorFilter || tagFilter) && (
           <button
             type="button"
             onClick={onClearContributor}
@@ -1084,6 +1137,8 @@ function SearchView({
             onLike={() => onLike(entry.id)}
             onEdit={() => onEdit(entry)}
             onDelete={() => onDelete(entry)}
+            onPronunciation={() => onPronunciation(entry)}
+            onMerge={() => onMerge(entry)}
           />
         ))
       )}
@@ -1091,7 +1146,7 @@ function SearchView({
   )
 }
 
-function StatsView({ stats, onSelectContributor }) {
+function StatsView({ stats, onSelectContributor, onSelectTag }) {
   const maxVillageCount = Math.max(1, ...stats.villageCounts.map(([, count]) => count))
 
   return (
@@ -1158,10 +1213,15 @@ function StatsView({ stats, onSelectContributor }) {
         ) : (
           <div style={styles.rankList}>
             {stats.tagCounts.map(([tag, count]) => (
-              <div key={tag} style={styles.tagStatRow}>
-                <span style={styles.tagStatName}>#{tag}</span>
+              <button key={tag} type="button" onClick={() => onSelectTag(tag)}
+                aria-label={`查看${tag}标签的词条`}
+                style={{ ...styles.tagStatRow, width: '100%', background: 'transparent', border: 0,
+                  borderBottom: `1px solid ${palette.border}`, cursor: 'pointer', textAlign: 'left' }}>
+                <span style={{ ...styles.tagStatName, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Tag size={16} /> #{tag}
+                </span>
                 <strong style={styles.rankCount}>{count} 条</strong>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -1170,9 +1230,12 @@ function StatsView({ stats, onSelectContributor }) {
   )
 }
 
-function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete }) {
+function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete, onPronunciation, onMerge }) {
   const [open, setOpen] = useState(false)
   const village = entry.villageLabel || entry.village || '未标注'
+  const versions = pronunciationsFor(entry)
+  const villageCounts = new Map()
+  versions.forEach((item) => villageCounts.set(item.villageLabel, (villageCounts.get(item.villageLabel) || 0) + 1))
 
   return (
     <article style={styles.entryCard}>
@@ -1182,7 +1245,7 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
             <h3 style={styles.entryTitle}>{entry.hanzi}</h3>
             <span style={styles.villageTag}>{village}</span>
           </div>
-          {entry.pinyin && <p style={styles.pinyin}>{entry.pinyin}</p>}
+          {!versions.length && entry.pinyin && <p style={styles.pinyin}>{entry.pinyin}</p>}
           <p style={styles.mandarin}>{entry.mandarin}</p>
           {collectTags(entry.tags).length > 0 && (
             <div style={styles.tagList}>
@@ -1192,15 +1255,24 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
             </div>
           )}
         </div>
-        {entry.audioUrl ? (
-          <a title="播放发音" href={playableAudioUrl(entry.audioUrl)} style={styles.playLink}>
-            <Volume2 size={18} />
-          </a>
-        ) : (
-          <span title="暂无音频" style={{ ...styles.playLink, ...styles.playLinkMuted }}>
-            <Pause size={18} />
-          </span>
-        )}
+      </div>
+
+      <div style={styles.versionList}>
+        {versions.map((item, index) => (
+          <div key={item.id || `${item.audioUrl}-${index}`} style={styles.versionRow}>
+            <div style={styles.versionHeading}>
+              <Volume2 size={16} />
+              <strong>{item.villageLabel || '未标注'}</strong>
+              {villageCounts.get(item.villageLabel) > 1 && <span>· {item.contributor || '匿名'}</span>}
+            </div>
+            {item.pinyin && <p style={styles.pinyin}>{item.pinyin}</p>}
+            {item.audioUrl ? <audio controls preload="none" src={playableAudioUrl(item.audioUrl)} style={styles.audioPlayer} /> :
+              <span style={styles.label}>暂无录音</span>}
+          </div>
+        ))}
+        <button type="button" onClick={onPronunciation} style={styles.secondaryButton}>
+          <Plus size={16} /> 提供新的发音
+        </button>
       </div>
 
       <div style={styles.entryActions}>
@@ -1220,6 +1292,9 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
             <Pencil size={16} />
             {entry.audioUrl ? '编辑' : '补录'}
           </button>
+          <button type="button" onClick={onMerge} style={styles.adminEntryButton}>
+            <GitMerge size={16} /> 合并词条
+          </button>
           <button
             type="button"
             onClick={onDelete}
@@ -1236,8 +1311,7 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
         <div style={styles.detailPanel}>
           <span>贡献者：{entry.contributor || '匿名'}</span>
           <span>日期：{entry.timestamp || '未记录'}</span>
-          <span>音频：{entry.audioUrl ? '已收录' : '暂无'}</span>
-          {entry.audioUrl && <audio controls src={playableAudioUrl(entry.audioUrl)} style={styles.audioPlayer} />}
+          <span>发音录音：{versions.length} 份</span>
         </div>
       )}
     </article>
@@ -1312,6 +1386,99 @@ function makeEditForm(entry) {
     contributor: entry.contributor || '',
     timestamp: entry.timestamp || todayString(),
   }
+}
+
+function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
+  const initialVillage = VILLAGES.includes(entry.village) ? entry.village : '其他'
+  const [village, setVillage] = useState(initialVillage)
+  const [custom, setCustom] = useState(initialVillage === '其他' ? entry.villageLabel || '' : '')
+  const [pinyin, setPinyin] = useState('')
+  const [contributor, setContributor] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const recorder = useRecorder()
+
+  async function submit(event) {
+    event.preventDefault()
+    const villageLabel = village === '其他' ? cleanText(custom) : village
+    if (!villageLabel || !recorder.audioBlob) {
+      setError('请填写村庄并录制发音。')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      await onSave(entry, { villageLabel, pinyin: cleanText(pinyin), contributor: cleanText(contributor) || '匿名' }, recorder.audioBlob)
+    } catch (err) {
+      setError(err.message || '保存发音失败，请重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <div style={styles.overlay}>
+    <section style={styles.dialog} role="dialog" aria-modal="true" aria-label="提供新的发音">
+      <div style={styles.dialogTop}>
+        <h2 style={styles.dialogTitle}>为「{entry.hanzi}」提供发音</h2>
+        <button type="button" onClick={onClose} disabled={saving} title="关闭" style={styles.iconButton}><X size={18} /></button>
+      </div>
+      <form onSubmit={submit} style={styles.form}>
+        <Field label="村庄" required>
+          <select value={village} onChange={(e) => setVillage(e.target.value)} style={styles.input}>
+            {VILLAGES.map((name) => <option key={name}>{name}</option>)}<option>其他</option>
+          </select>
+        </Field>
+        {village === '其他' && <Field label="自然村名称" required>
+          <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={60} style={styles.input} />
+        </Field>}
+        <Field label="拼音 / 注音"><input value={pinyin} onChange={(e) => setPinyin(e.target.value)} maxLength={120} style={styles.input} placeholder="可选" /></Field>
+        <Field label="贡献者姓名"><input value={contributor} onChange={(e) => setContributor(e.target.value)} maxLength={40} list="pronunciation-names" style={styles.input} placeholder="留空则为匿名" /></Field>
+        <datalist id="pronunciation-names">{contributorOptions.map((name) => <option key={name} value={name} />)}</datalist>
+        <RecorderPanel recorder={recorder} />
+        {error && <p style={styles.errorText}>{error}</p>}
+        <button type="submit" disabled={saving || recorder.recording} style={styles.submitButton}>
+          {saving ? <Loader2 size={18} style={styles.spinIcon} /> : <Save size={18} />}{saving ? '保存中' : '保存发音'}
+        </button>
+      </form>
+    </section>
+  </div>
+}
+
+function MergeDialog({ target, entries, onSave, onClose }) {
+  const [sourceId, setSourceId] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const source = entries.find((entry) => entry.id === sourceId)
+  async function submit(event) {
+    event.preventDefault()
+    if (!source || !window.confirm(`将「${source.hanzi}」并入「${target.hanzi}」？被并入的词条会移除。`)) return
+    setSaving(true)
+    setError('')
+    try { await onSave(sourceId) } catch (err) { setError(err.message || '合并失败，请刷新后重试。') }
+    finally { setSaving(false) }
+  }
+  return <div style={styles.overlay}>
+    <section style={styles.dialog} role="dialog" aria-modal="true" aria-label="合并词条">
+      <div style={styles.dialogTop}><h2 style={styles.dialogTitle}>合并到「{target.hanzi}」</h2>
+        <button type="button" onClick={onClose} disabled={saving} title="关闭" style={styles.iconButton}><X size={18} /></button></div>
+      <form onSubmit={submit} style={styles.form}>
+        <p style={styles.label}>保留当前词条的汉字和释义，将另一词条的发音和标签并入。请确认是同一个词。</p>
+        <Field label="选择要并入的词条" required>
+          <select value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={styles.input} required>
+            <option value="">请选择词条</option>
+            {entries.filter((entry) => entry.id !== target.id).map((entry) => <option key={entry.id} value={entry.id}>
+              {entry.hanzi} · {entry.villageLabel || entry.village} · {entry.contributor || '匿名'} · {entry.timestamp || ''}
+            </option>)}
+          </select>
+        </Field>
+        {source && <p style={styles.mandarin}>{source.mandarin}</p>}
+        {error && <p style={styles.errorText}>{error}</p>}
+        <button type="submit" disabled={!sourceId || saving} style={styles.submitButton}>
+          <GitMerge size={18} />{saving ? '合并中' : '确认合并'}
+        </button>
+      </form>
+    </section>
+  </div>
 }
 
 function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClose }) {
@@ -1456,6 +1623,9 @@ function EmptyState({ text }) {
 }
 
 const styles = {
+  versionList: { display: 'grid', gap: 8 },
+  versionRow: { display: 'grid', gap: 5, padding: 10, border: `1px solid ${palette.border}`, borderRadius: 8 },
+  versionHeading: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, color: palette.goldSoft, fontSize: 14 },
   tagStatRow: {
     display: 'flex',
     justifyContent: 'space-between',
