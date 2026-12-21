@@ -20,6 +20,7 @@ const ENTRY_FIELDS = [
   'villageLabel',
   'contributor',
   'audioUrl',
+  'pronunciations',
   'likes',
   'timestamp',
   'createdAt',
@@ -164,11 +165,21 @@ function toFirestoreTags(value) {
   return { arrayValue: { values: tags.map((tag) => ({ stringValue: tag })) } }
 }
 
+function toFirestoreValue(value) {
+  if (value == null) return { nullValue: null }
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(toFirestoreValue) } }
+  if (typeof value === 'object') {
+    return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toFirestoreValue(item)])) } }
+  }
+  if (typeof value === 'number') return { integerValue: String(value) }
+  return { stringValue: String(value) }
+}
+
 function toFirestoreFields(entry) {
   return {
     tags: toFirestoreTags(entry.tags),
     hanzi: { stringValue: stringValue(entry.hanzi).slice(0, 40) },
-    mandarin: { stringValue: stringValue(entry.mandarin).slice(0, 160) },
+    mandarin: { stringValue: stringValue(entry.mandarin).slice(0, 1600) },
     pinyin: { stringValue: stringValue(entry.pinyin).slice(0, 120) },
     village: { stringValue: stringValue(entry.village).slice(0, 20) },
     villageCustom: { stringValue: stringValue(entry.villageCustom).slice(0, 60) },
@@ -193,6 +204,7 @@ function toEditableFirestoreFields(entry) {
 function fromFirestoreValue(value) {
   if (!value) return null
   if ('arrayValue' in value) return (value.arrayValue.values || []).map(fromFirestoreValue)
+  if ('mapValue' in value) return Object.fromEntries(Object.entries(value.mapValue.fields || {}).map(([key, item]) => [key, fromFirestoreValue(item)]))
   if ('stringValue' in value) return value.stringValue
   if ('integerValue' in value) return Number(value.integerValue)
   if ('doubleValue' in value) return Number(value.doubleValue)
@@ -272,13 +284,94 @@ function requireAdmin(body) {
 function validateEntry(entry) {
   if (!stringValue(entry.hanzi)) return 'hanzi is required.'
   if (!stringValue(entry.mandarin)) return 'mandarin is required.'
+  if (stringValue(entry.mandarin).length > 1600) return '普通话释义不能超过1600字。'
   if (!stringValue(entry.villageLabel)) return 'villageLabel is required.'
   return ''
 }
 
+function pronunciationsFor(entry) {
+  if (Array.isArray(entry.pronunciations) && entry.pronunciations.length) return entry.pronunciations
+  if (!entry.audioUrl) return []
+  return [{
+    id: `legacy-${entry.id}`, audioUrl: entry.audioUrl || null,
+    villageLabel: entry.villageLabel || entry.village || '未标注',
+    pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名',
+    createdAt: Number(entry.createdAt) || 0,
+  }]
+}
+
+async function patchVersions(document, fields) {
+  const id = document.name.split('/').pop()
+  const query = new URLSearchParams({ 'currentDocument.updateTime': document.updateTime })
+  Object.keys(fields).forEach((field) => query.append('updateMask.fieldPaths', field))
+  return firestoreFetch(`/entries/${encodeURIComponent(id)}?${query}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }),
+  }, { requireServiceAccount: true })
+}
+
+async function addPronunciation(request, response) {
+  const data = parseBody(request.body)
+  const id = validateEntryId(data.id)
+  const item = data.pronunciation || {}
+  const audioUrl = stringValue(item.audioUrl)
+  let url
+  try { url = new URL(audioUrl) } catch { throw new Error('录音地址无效。') }
+  if (url.protocol !== 'https:' || !url.hostname.endsWith('.public.blob.vercel-storage.com')) {
+    throw new Error('录音地址无效。')
+  }
+  const villageLabel = stringValue(item.villageLabel)
+  if (!villageLabel || villageLabel.length > 60) throw new Error('请填写有效的村庄。')
+  const pronunciation = {
+    id: crypto.randomUUID(), audioUrl, villageLabel,
+    pinyin: stringValue(item.pinyin).slice(0, 120),
+    contributor: stringValue(item.contributor).slice(0, 40) || '匿名', createdAt: Date.now(),
+  }
+  // Compare the document version so simultaneous contributions cannot overwrite each other.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const document = await firestoreFetch(`/entries/${encodeURIComponent(id)}`, {}, { requireServiceAccount: true })
+    const entry = fromFirestoreDocument(document)
+    const versions = [...pronunciationsFor(entry), pronunciation]
+    try {
+      const saved = await patchVersions(document, { pronunciations: toFirestoreValue(versions) })
+      send(response, 200, { entry: fromFirestoreDocument(saved) })
+      return
+    } catch (error) {
+      if (attempt === 3 || !/precondition|conflict|aborted|version/i.test(error.message)) throw error
+    }
+  }
+}
+
+async function mergeEntries(request, response) {
+  const data = parseBody(request.body)
+  requireAdmin(data)
+  const targetId = validateEntryId(data.targetId)
+  const sourceId = validateEntryId(data.sourceId)
+  if (targetId === sourceId) throw new Error('请选择不同的词条。')
+  const [targetDoc, sourceDoc] = await Promise.all([targetId, sourceId].map((id) =>
+    firestoreFetch(`/entries/${encodeURIComponent(id)}`, {}, { requireServiceAccount: true })))
+  const target = fromFirestoreDocument(targetDoc)
+  const source = fromFirestoreDocument(sourceDoc)
+  const versions = [...pronunciationsFor(target), ...pronunciationsFor(source)]
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+  const tags = [...new Set([...(target.tags || []), ...(source.tags || [])])]
+  const fields = {
+    pronunciations: toFirestoreValue(versions), tags: toFirestoreTags(tags),
+    likes: { integerValue: String(Number(target.likes || 0) + Number(source.likes || 0)) },
+  }
+  await firestoreFetch(':commit', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes: [
+      { update: { name: targetDoc.name, fields }, updateMask: { fieldPaths: Object.keys(fields) }, currentDocument: { updateTime: targetDoc.updateTime } },
+      { delete: sourceDoc.name, currentDocument: { updateTime: sourceDoc.updateTime } },
+    ] }),
+  }, { requireServiceAccount: true })
+  send(response, 200, { entry: { ...target, pronunciations: versions, tags, likes: Number(target.likes || 0) + Number(source.likes || 0) } })
+}
+
 function validateEntryId(entryId) {
   const id = stringValue(entryId)
-  if (!id || id.includes('/')) {
+  if (!/^[A-Za-z0-9_-]{1,1500}$/.test(id)) {
     throw new Error('Invalid entry id.')
   }
   return id
@@ -350,16 +443,23 @@ async function updateEntry(request, response) {
     return
   }
 
-  const mask = EDITABLE_FIELDS.map((field) => `updateMask.fieldPaths=${field}`).join('&')
-  const body = await firestoreFetch(
-    `/entries/${encodeURIComponent(entryId)}?${mask}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields: toEditableFirestoreFields(entry) }),
-    },
-    { requireServiceAccount: true },
-  )
+  const document = await firestoreFetch(`/entries/${encodeURIComponent(entryId)}`, {}, { requireServiceAccount: true })
+  const current = fromFirestoreDocument(document)
+  const fields = toEditableFirestoreFields(entry)
+  if (Array.isArray(current.pronunciations) && current.pronunciations.length) {
+    const versions = current.pronunciations.flatMap((version) => {
+      if (!current.audioUrl || version.audioUrl !== current.audioUrl) return [version]
+      if (!entry.audioUrl) return []
+      return [{ ...version, audioUrl: entry.audioUrl, villageLabel: entry.villageLabel,
+        pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名' }]
+    })
+    if (entry.audioUrl && !current.audioUrl) {
+      versions.unshift({ id: crypto.randomUUID(), audioUrl: entry.audioUrl, villageLabel: entry.villageLabel,
+        pinyin: entry.pinyin || '', contributor: entry.contributor || '匿名', createdAt: current.createdAt || Date.now() })
+    }
+    fields.pronunciations = toFirestoreValue(versions)
+  }
+  const body = await patchVersions(document, fields)
 
   send(response, 200, { entry: fromFirestoreDocument(body) })
 }
@@ -398,6 +498,16 @@ export default async function handler(request, response) {
 
       if (bodyData.action === 'like') {
         await likeEntry(request, response)
+        return
+      }
+
+      if (bodyData.action === 'addPronunciation') {
+        await addPronunciation(request, response)
+        return
+      }
+
+      if (bodyData.action === 'merge') {
+        await mergeEntries(request, response)
         return
       }
 
