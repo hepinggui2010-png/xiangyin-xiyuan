@@ -170,7 +170,7 @@ function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
   return {
     tags: collectTags(form.tags, form.tagInput),
     hanzi: cleanText(form.hanzi),
-    mandarin: cleanText(form.mandarin),
+    mandarin: String(form.mandarin || '').replace(/\r\n?/g, '\n'),
     pinyin: cleanText(form.pinyin),
     ipa: cleanText(form.ipa),
     village: form.village,
@@ -540,7 +540,7 @@ function App() {
     const createdAt = Date.now()
     const payload = makeEntryPayload(form, null, createdAt)
 
-    if (!payload.hanzi || !payload.mandarin || !payload.villageLabel) {
+    if (!payload.hanzi || !payload.mandarin.trim() || !payload.villageLabel) {
       setFormError('请填写汉字、普通话释义和村庄。')
       return
     }
@@ -1525,7 +1525,7 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
       ...entry,
       tags: collectTags(form.tags, form.tagInput),
       hanzi: cleanText(form.hanzi),
-      mandarin: cleanText(form.mandarin),
+      mandarin: String(form.mandarin || '').replace(/\r\n?/g, '\n'),
       pinyin: cleanText(form.pinyin),
       ipa: cleanText(form.ipa),
       versionIpa,
@@ -1536,7 +1536,7 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
       timestamp: cleanText(form.timestamp) || todayString(),
     }
 
-    if (!nextEntry.hanzi || !nextEntry.mandarin || !nextEntry.villageLabel) {
+    if (!nextEntry.hanzi || !nextEntry.mandarin.trim() || !nextEntry.villageLabel) {
       setError('请填写汉字、普通话释义和村庄。')
       return
     }
@@ -2017,6 +2017,7 @@ const styles = {
     wordBreak: 'break-word',
   },
   mandarin: {
+    whiteSpace: 'pre-wrap',
     margin: '7px 0 0',
     color: palette.text,
     fontSize: 15,
