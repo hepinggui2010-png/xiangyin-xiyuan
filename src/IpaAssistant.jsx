@@ -1,0 +1,67 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { decodeRecording, synthesizeIpa } from './ipaTools'
+
+export default function IpaAssistant({ source, value, onChange }) {
+  const [draft, setDraft] = useState('')
+  const [status, setStatus] = useState('')
+  const [notice, setNotice] = useState('')
+  const worker = useRef(null)
+  const timer = useRef(null)
+
+  function stop() {
+    worker.current?.terminate()
+    worker.current = null
+    clearTimeout(timer.current)
+  }
+  useEffect(() => () => stop(), [])
+  useEffect(() => { stop(); setDraft(''); setStatus(''); setNotice('') }, [source])
+
+  async function recognize() {
+    setStatus('正在读取录音'); setNotice('')
+    try {
+      const samples = await decodeRecording(source)
+      if (samples.length > 16000 * 30) throw new Error('请使用不超过30秒的录音。')
+      const instance = new Worker(new URL('./ipaWorker.js', import.meta.url), { type: 'module' })
+      worker.current = instance
+      timer.current = setTimeout(() => { stop(); setStatus(''); setNotice('识别超时，请检查网络后重试。') }, 300000)
+      instance.onmessage = ({ data }) => {
+        if (data.status === 'done') {
+          stop(); setStatus(''); setDraft(data.ipa || '')
+          setNotice(data.ipa ? '候选音标待核对，不会自动保存。模型可能遗漏声调及方言音素。' : '未识别到音素，请检查录音。')
+        } else if (data.status === 'error') {
+          stop(); setStatus(''); setNotice(`识别失败：${data.error}`)
+        } else setStatus(data.status === 'loading' ? '正在加载模型（首次下载较大）' : '正在识别音素')
+      }
+      instance.onerror = () => { stop(); setStatus(''); setNotice('识别组件无法运行，请检查网络或换用电脑浏览器。') }
+      instance.postMessage({ samples }, [samples.buffer])
+    } catch (error) { stop(); setStatus(''); setNotice(error.message || '识别失败。') }
+  }
+
+  async function listen(text) {
+    setNotice('正在准备合成音…')
+    try {
+      const omitted = await synthesizeIpa(text)
+      setNotice(omitted ? '合成音未还原声调或重音，仅供粗略对照。' : '合成音仅供粗略对照，不代表音标准确。')
+    } catch (error) { setNotice(error.message || '合成失败。') }
+  }
+
+  return <div style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid #2a2310', borderRadius: 8 }}>
+    <strong style={{ color: '#B8A070', fontSize: 14 }}>音标辅助（实验）</strong>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <button type="button" disabled={!source || Boolean(status)} onClick={recognize}>自动识别 IPA</button>
+      {value && <button type="button" onClick={() => listen(value)}>试听已填音标</button>}
+    </div>
+    {status && <span style={{ color: '#B8A070' }}>{status}</span>}
+    {draft && <>
+      <label style={{ display: 'grid', gap: 5, color: '#B8A070' }}>候选 IPA（可修改）
+        <input value={draft} maxLength={240} onChange={(event) => setDraft(event.target.value)} />
+      </label>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <button type="button" onClick={() => listen(draft)}>试听候选音标</button>
+        <button type="button" onClick={() => { onChange(draft); setNotice('已填入 IPA 栏，请保存词条后生效。') }}>填入 IPA 栏</button>
+      </div>
+    </>}
+    {notice && <span role="status" style={{ color: '#B8A070', fontSize: 13 }}>{notice}</span>}
+    <small style={{ color: '#B8A070' }}>请对照原音；合成音不支持全部方言音素和声调。首次识别需下载较大的模型。</small>
+  </div>
+}

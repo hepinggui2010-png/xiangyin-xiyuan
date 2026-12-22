@@ -27,6 +27,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { matchesSearch } from './search'
 import { withCharacterTags } from './characterTags'
+import IpaAssistant from './IpaAssistant'
 
 const VILLAGES = [
   '桐荣村',
@@ -809,6 +810,7 @@ function RecordView({
       <EntryFields form={form} onChange={onChange} contributorOptions={contributorOptions} tagOptions={tagOptions} />
 
       <RecorderPanel recorder={recorder} />
+      <IpaAssistant source={recorder.audioBlob} value={form.ipa} onChange={(value) => onChange('ipa', value)} />
 
       {formError && <p style={styles.errorText}>{formError}</p>}
       {successMessage && <p style={styles.successText}>{successMessage}</p>}
@@ -1455,6 +1457,7 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
         <Field label="贡献者姓名"><input value={contributor} onChange={(e) => setContributor(e.target.value)} maxLength={40} list="pronunciation-names" style={styles.input} placeholder="留空则为匿名" /></Field>
         <datalist id="pronunciation-names">{contributorOptions.map((name) => <option key={name} value={name} />)}</datalist>
         <RecorderPanel recorder={recorder} />
+        <IpaAssistant source={recorder.audioBlob} value={ipa} onChange={setIpa} />
         {error && <p style={styles.errorText}>{error}</p>}
         <button type="submit" disabled={saving || recorder.recording} style={styles.submitButton}>
           {saving ? <Loader2 size={18} style={styles.spinIcon} /> : <Save size={18} />}{saving ? '保存中' : '保存发音'}
@@ -1583,6 +1586,9 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
                 <Field key={version.id} label={`${version.villageLabel || '未标注'} · ${version.contributor || '匿名'}`}>
                   <input value={versionIpa[version.id] ?? version.ipa ?? ''} maxLength={240} style={styles.input}
                     placeholder="可留空" onChange={(event) => setVersionIpa((current) => ({ ...current, [version.id]: event.target.value }))} />
+                  {version.audioUrl && <IpaAssistant source={playableAudioUrl(version.audioUrl)}
+                    value={versionIpa[version.id] ?? version.ipa ?? ''}
+                    onChange={(value) => setVersionIpa((current) => ({ ...current, [version.id]: value }))} />}
                 </Field>
               ))}
             </div>
@@ -1615,6 +1621,8 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
           )}
 
           <RecorderPanel recorder={recorder} />
+          <IpaAssistant source={recorder.audioBlob || (!removeAudio && entry.audioUrl ? playableAudioUrl(entry.audioUrl) : null)}
+            value={form.ipa} onChange={(value) => updateField('ipa', value)} />
 
           {error && <p style={styles.errorText}>{error}</p>}
 
