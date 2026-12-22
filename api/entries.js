@@ -150,6 +150,7 @@ function hasServiceAccount() {
 
 function toFirestoreScalar(value, field) {
   if (field === 'tags') return toFirestoreTags(value)
+  if (field === 'mandarin') return { stringValue: String(value ?? '').replace(/\r\n?/g, '\n').slice(0, 1600) }
   if (field === 'audioUrl') {
     return value ? { stringValue: stringValue(value) } : { nullValue: null }
   }
@@ -184,7 +185,7 @@ function toFirestoreFields(entry) {
   return {
     tags: toFirestoreTags(entry.tags),
     hanzi: { stringValue: stringValue(entry.hanzi).slice(0, 40) },
-    mandarin: { stringValue: stringValue(entry.mandarin).slice(0, 1600) },
+    mandarin: toFirestoreScalar(entry.mandarin, 'mandarin'),
     pinyin: { stringValue: stringValue(entry.pinyin).slice(0, 120) },
     ipa: { stringValue: stringValue(entry.ipa).slice(0, 240) },
     village: { stringValue: stringValue(entry.village).slice(0, 20) },
