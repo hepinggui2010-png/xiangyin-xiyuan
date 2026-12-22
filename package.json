@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
@@ -10,6 +13,8 @@
     "vercel:dev": "vercel dev"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@spelling-creator/spellophone": "^0.2.1",
     "@vercel/blob": "^2.3.3",
     "firebase": "^11.0.2",
     "lucide-react": "^0.468.0",
