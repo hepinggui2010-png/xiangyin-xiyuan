@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { withCharacterTags } from '../src/characterTags.js'
 
 const FIREBASE_API_KEY =
   process.env.FIREBASE_API_KEY ||
@@ -12,6 +13,8 @@ const FIRESTORE_SCOPE = 'https://www.googleapis.com/auth/datastore'
 
 const ENTRY_FIELDS = [
   'tags',
+  'characterTags',
+  'characterTags',
   'hanzi',
   'mandarin',
   'pinyin',
@@ -392,8 +395,30 @@ async function listEntries(response) {
     pageToken = body.nextPageToken || ''
   } while (pageToken)
 
-  const entries = documents
-    .map(fromFirestoreDocument)
+  const original = documents.map(fromFirestoreDocument)
+  const entries = withCharacterTags(original)
+  // Backfill existing entries and remove obsolete generated tags without touching manual tags.
+  if (hasServiceAccount()) {
+    const writes = entries.flatMap((entry, index) => {
+      const before = original[index]
+      if (JSON.stringify(before.tags || []) === JSON.stringify(entry.tags) &&
+        JSON.stringify(before.characterTags || []) === JSON.stringify(entry.characterTags)) return []
+      return [{ update: { name: documents[index].name, fields: {
+        tags: toFirestoreTags(entry.tags), characterTags: toFirestoreTags(entry.characterTags),
+      } }, updateMask: { fieldPaths: ['tags', 'characterTags'] },
+      currentDocument: { updateTime: documents[index].updateTime } }]
+    })
+    for (let start = 0; start < writes.length; start += 100) {
+      try {
+        await firestoreFetch(':commit', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ writes: writes.slice(start, start + 100) }) }, { requireServiceAccount: true })
+      } catch (error) {
+        // A concurrent edit must not be overwritten; the next refresh will retry.
+        console.error('Character tag backfill failed:', error.message)
+      }
+    }
+  }
+  entries
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
 
   send(response, 200, { entries })
