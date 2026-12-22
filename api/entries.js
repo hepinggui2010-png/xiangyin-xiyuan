@@ -396,32 +396,14 @@ async function listEntries(response) {
     pageToken = body.nextPageToken || ''
   } while (pageToken)
 
-  const original = documents.map(fromFirestoreDocument)
-  const entries = withCharacterTags(original)
-  // Backfill existing entries and remove obsolete generated tags without touching manual tags.
-  if (hasServiceAccount()) {
-    const writes = entries.flatMap((entry, index) => {
-      const before = original[index]
-      if (JSON.stringify(before.tags || []) === JSON.stringify(entry.tags) &&
-        JSON.stringify(before.characterTags || []) === JSON.stringify(entry.characterTags)) return []
-      return [{ update: { name: documents[index].name, fields: {
-        tags: toFirestoreTags(entry.tags), characterTags: toFirestoreTags(entry.characterTags),
-      } }, updateMask: { fieldPaths: ['tags', 'characterTags'] },
-      currentDocument: { updateTime: documents[index].updateTime } }]
-    })
-    for (let start = 0; start < writes.length; start += 100) {
-      try {
-        await firestoreFetch(':commit', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ writes: writes.slice(start, start + 100) }) }, { requireServiceAccount: true })
-      } catch (error) {
-        // A concurrent edit must not be overwritten; the next refresh will retry.
-        console.error('Character tag backfill failed:', error.message)
-      }
-    }
-  }
+  // Reading the library must never write to or delete from Firestore.
+  const entries = withCharacterTags(documents.map(fromFirestoreDocument))
   entries
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
 
+  // Only successful responses may be cached at the edge.
+  response.setHeader('Cache-Control', 'no-store')
+  response.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120')
   send(response, 200, { entries })
 }
 
