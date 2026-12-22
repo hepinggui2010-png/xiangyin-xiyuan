@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { matchesSearch } from './search'
+import { withCharacterTags } from './characterTags'
 
 const VILLAGES = [
   '桐荣村',
@@ -376,7 +377,8 @@ async function uploadAudioBlob(audioBlob, hanzi) {
 
 function App() {
   const [activeTab, setActiveTab] = useState('record')
-  const [entries, setEntries] = useState([])
+  const [storedEntries, setEntries] = useState([])
+  const entries = useMemo(() => withCharacterTags(storedEntries), [storedEntries])
   const [loadingEntries, setLoadingEntries] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
@@ -707,7 +709,7 @@ function App() {
               adminActive={adminActive}
               deletingId={deletingId}
               onLike={handleLike}
-              onEdit={setAdminEditing}
+              onEdit={(entry) => setAdminEditing(storedEntries.find((item) => item.id === entry.id) || entry)}
               onDelete={handleDeleteEntry}
               onPronunciation={setPronunciationEntry}
               onMerge={setMergeTarget}
@@ -728,7 +730,7 @@ function App() {
               onVillageFilter={(value) => { setVillageFilter(value); setContributorFilter(''); setTagFilter('') }}
               onClearContributor={() => { setContributorFilter(''); setTagFilter('') }}
               onLike={handleLike}
-              onEdit={setAdminEditing}
+              onEdit={(entry) => setAdminEditing(storedEntries.find((item) => item.id === entry.id) || entry)}
               onDelete={handleDeleteEntry}
               onPronunciation={setPronunciationEntry}
               onMerge={setMergeTarget}
@@ -928,7 +930,6 @@ function TagField({ form, onChange, options }) {
           style={styles.input}
         />
       </label>
-      <small style={styles.label}>使用#+标签名为你要保存的词条做标记，比如地名就写「#地名」</small>
       {options.some((tag) => !tags.includes(tag)) && (
         <select
           value=""
@@ -1387,7 +1388,7 @@ function makeEditForm(entry) {
   const isOther = village === '其他' || !isKnownVillage
 
   return {
-    tags: collectTags(entry.tags),
+    tags: collectTags(entry.tags).filter((tag) => !(entry.characterTags || []).includes(tag)),
     tagInput: '',
     hanzi: entry.hanzi || '',
     mandarin: entry.mandarin || '',
