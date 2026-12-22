@@ -418,7 +418,7 @@ function App() {
             setLoadError('')
           },
           (error) => {
-            setLoadError(error.message || '词库加载失败')
+            setLoadError('词库暂时无法连接，数据未必丢失。请稍后重试。' + (error.message ? `（${error.message}）` : ''))
             setLoadingEntries(false)
           },
         )
@@ -1040,8 +1040,13 @@ function LibraryView({
         <h2 style={styles.viewTitle}>词汇库</h2>
         <span style={styles.countPill}>{entries.length} 条</span>
       </div>
-      {loadError && <p style={styles.errorText}>{loadError}</p>}
-      {entries.length === 0 ? (
+      {loadError && <div style={styles.versionList}>
+        <p style={styles.errorText}>{loadError}</p>
+        <button type="button" style={styles.secondaryButton} onClick={() => window.dispatchEvent(new Event('refresh-entries'))}>
+          <RotateCcw size={16} /> 重新加载
+        </button>
+      </div>}
+      {entries.length === 0 && loadError ? null : entries.length === 0 ? (
         <EmptyState text="还没有词条，先录下第一声乡音。" />
       ) : (
         entries.map((entry) => (

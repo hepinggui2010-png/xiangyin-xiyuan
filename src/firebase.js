@@ -21,23 +21,38 @@ async function apiRequest(path, options = {}) {
 
 export function subscribeToEntries(onData, onError) {
   let cancelled = false
-  let timerId = null
+  let loading = false
+  const cacheKey = 'xiangyin-xiyuan-public-entries-v1'
 
   async function loadEntries() {
+    if (loading) return
+    loading = true
     try {
       const result = await apiRequest('/api/entries')
-      if (!cancelled) onData(result.entries || [])
+      if (!Array.isArray(result.entries)) throw new Error('词库返回格式异常。')
+      if (!cancelled) {
+        onData(result.entries)
+        try { localStorage.setItem(cacheKey, JSON.stringify(result.entries)) } catch {}
+      }
     } catch (error) {
-      if (!cancelled) onError(error)
+      if (!cancelled) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
+          if (Array.isArray(cached) && cached.length) onData(cached)
+        } catch {}
+        onError(error)
+      }
+    } finally {
+      loading = false
     }
   }
 
   loadEntries()
-  timerId = window.setInterval(loadEntries, 15000)
+  window.addEventListener('refresh-entries', loadEntries)
 
   return () => {
     cancelled = true
-    if (timerId) window.clearInterval(timerId)
+    window.removeEventListener('refresh-entries', loadEntries)
   }
 }
 
