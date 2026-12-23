@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import IpaAssistant from './IpaAssistant'
 import { annotationRequest } from './firebase'
+import { matchesSearch } from './search'
 
 const panel = { display: 'grid', gap: 12, padding: 14, border: '1px solid #2a2310', borderRadius: 8 }
 const input = { width: '100%', padding: 9, border: '1px solid #7a6a4a', borderRadius: 6, background: '#161208', color: '#F0E6C8' }
@@ -119,9 +120,16 @@ export default function AnnotationWorkbench({ entries, password, onClose }) {
   const [exporting, setExporting] = useState(false)
   const [showPitch, setShowPitch] = useState(false)
   const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
   const current = items.find((item) => item.key === selected)
   const recordFor = (item) => records.find((r) => r.entryId === item.entry.id && r.versionId === item.version.id)
-  const visible = items.filter((item) => filter === 'all' || (recordFor(item)?.status || 'pending') === filter)
+  const visible = useMemo(() => items.filter((item) => {
+    const record = recordFor(item)
+    const statusMatches = filter === 'all' || (record?.status || 'pending') === filter
+    return statusMatches && matchesSearch([item.entry.hanzi, item.entry.mandarin, item.entry.pinyin,
+      item.version.pinyin, item.version.ipa, record?.ipa, item.version.villageLabel,
+      item.version.contributor, ...(item.entry.tags || [])], query)
+  }), [items, records, filter, query])
 
   useEffect(() => {
     let active = true
@@ -165,9 +173,14 @@ export default function AnnotationWorkbench({ entries, password, onClose }) {
     <label style={label}>状态筛选<select style={input} value={filter} onChange={(e) => setFilter(e.target.value)}>
       <option value="all">全部</option><option value="pending">待核对</option><option value="draft">自行整理</option><option value="reviewed">专业核对</option>
     </select></label>
+    <label style={label}>搜索录音
+      <input type="search" style={input} value={query} maxLength={100} onChange={(e) => setQuery(e.target.value)}
+        placeholder="汉字、释义、拼音、村名、贡献者、分类" />
+    </label>
+    <small>支持简繁互搜和模糊匹配，找到 {visible.length} 份录音。</small>
     <label style={label}>选择录音<select style={input} value={visible.some((i) => i.key === selected) ? selected : ''}
       onChange={(e) => { const item = items.find((i) => i.key === e.target.value); if (item) select(item) }}>
-      <option value="">请选择词条录音</option>
+      <option value="">{visible.length ? '请选择词条录音' : '没有匹配的录音'}</option>
       {visible.map((item) => <option key={item.key} value={item.key}>{item.entry.hanzi} · {item.version.villageLabel || '未标注'} · {item.version.contributor || '匿名'}</option>)}
     </select></label>
     {current && <form style={panel} onSubmit={save}>
