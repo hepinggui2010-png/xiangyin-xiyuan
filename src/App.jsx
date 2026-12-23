@@ -775,7 +775,7 @@ function App() {
           />
         )}
 
-        {adminEditing && (
+        {adminEditing && adminActive && (
           <EditEntryDialog
             entry={adminEditing}
             contributorOptions={contributorNames}
@@ -810,7 +810,6 @@ function RecordView({
       <EntryFields form={form} onChange={onChange} contributorOptions={contributorOptions} tagOptions={tagOptions} />
 
       <RecorderPanel recorder={recorder} />
-      <IpaAssistant source={recorder.audioBlob} value={form.ipa} onChange={(value) => onChange('ipa', value)} />
 
       {formError && <p style={styles.errorText}>{formError}</p>}
       {successMessage && <p style={styles.successText}>{successMessage}</p>}
@@ -1457,7 +1456,6 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
         <Field label="贡献者姓名"><input value={contributor} onChange={(e) => setContributor(e.target.value)} maxLength={40} list="pronunciation-names" style={styles.input} placeholder="留空则为匿名" /></Field>
         <datalist id="pronunciation-names">{contributorOptions.map((name) => <option key={name} value={name} />)}</datalist>
         <RecorderPanel recorder={recorder} />
-        <IpaAssistant source={recorder.audioBlob} value={ipa} onChange={setIpa} />
         {error && <p style={styles.errorText}>{error}</p>}
         <button type="submit" disabled={saving || recorder.recording} style={styles.submitButton}>
           {saving ? <Loader2 size={18} style={styles.spinIcon} /> : <Save size={18} />}{saving ? '保存中' : '保存发音'}
