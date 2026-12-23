@@ -28,6 +28,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { matchesSearch } from './search'
 import { withCharacterTags } from './characterTags'
 import IpaAssistant from './IpaAssistant'
+import AnnotationWorkbench from './AnnotationWorkbench'
 
 const VILLAGES = [
   '桐荣村',
@@ -393,6 +394,7 @@ function App() {
   const [tagFilter, setTagFilter] = useState('')
   const [likedIds, setLikedIds] = useState(() => new Set(readLikedEntries()))
   const [adminOpen, setAdminOpen] = useState(false)
+  const [workbenchOpen, setWorkbenchOpen] = useState(false)
   const [adminActive, setAdminActive] = useState(false)
   const [adminPassword, setAdminPassword] = useState('')
   const [adminError, setAdminError] = useState('')
@@ -618,6 +620,7 @@ function App() {
 
   function handleAdminLogout() {
     setAdminActive(false)
+    setWorkbenchOpen(false)
     setAdminPassword('')
     setAdminNotice('')
     setAdminEditing(null)
@@ -684,6 +687,10 @@ function App() {
         </header>
 
         {adminNotice && <p style={styles.adminNotice}>{adminNotice}</p>}
+        {adminActive && <button type="button" style={styles.secondaryButton} onClick={() => setWorkbenchOpen((open) => !open)}>
+          {workbenchOpen ? '收起标注工作台' : '方言音标标注工作台'}
+        </button>}
+        {adminActive && workbenchOpen && <AnnotationWorkbench entries={storedEntries} password={adminPassword} onClose={() => setWorkbenchOpen(false)} />}
 
         <div style={styles.content}>
           {activeTab === 'record' && (

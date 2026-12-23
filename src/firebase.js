@@ -109,3 +109,10 @@ export function mergeEntries(targetId, sourceId, adminPassword) {
     body: JSON.stringify({ action: 'merge', targetId, sourceId, adminPassword }),
   })
 }
+
+export function annotationRequest(action, adminPassword, data = {}) {
+  return apiRequest('/api/entries', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...data, action, adminPassword }),
+  })
+}
