@@ -288,6 +288,49 @@ function requireAdmin(body) {
   }
 }
 
+async function annotationAction(data, response) {
+  requireAdmin(data)
+  const config = { requireServiceAccount: true }
+  if (data.action === 'listAnnotations') {
+    const documents = []
+    let token = ''
+    do {
+      const query = new URLSearchParams({ pageSize: '200' })
+      if (token) query.set('pageToken', token)
+      const page = await firestoreFetch(`/annotations?${query}`, {}, config)
+      documents.push(...(page.documents || []))
+      token = page.nextPageToken || ''
+    } while (token)
+    send(response, 200, { annotations: documents.map((document) => ({
+      id: document.name.split('/').pop(),
+      ...Object.fromEntries(Object.entries(document.fields || {}).map(([key, value]) => [key, fromFirestoreValue(value)])),
+    })) })
+    return
+  }
+  const entryId = validateEntryId(data.entryId)
+  const versionId = validateEntryId(data.versionId)
+  const document = await firestoreFetch(`/entries/${encodeURIComponent(entryId)}`, {}, config)
+  const entry = fromFirestoreDocument(document)
+  const version = pronunciationsFor(entry).find((item) => item.id === versionId)
+  if (!version?.audioUrl) throw new Error('该录音不存在，请重新加载词库。')
+  const annotation = data.annotation || {}
+  const status = ['pending', 'draft', 'reviewed'].includes(annotation.status) ? annotation.status : 'pending'
+  const reviewer = stringValue(annotation.reviewer).slice(0, 80)
+  if (status === 'reviewed' && !reviewer) throw new Error('专业核对状态需要填写核对者姓名。')
+  const ipa = stringValue(annotation.ipa).slice(0, 240)
+  if (status !== 'pending' && !ipa) throw new Error('请先填写音标，或选择待核对。')
+  const record = {
+    entryId, versionId, hanzi: entry.hanzi, village: version.villageLabel || '',
+    contributor: version.contributor || '匿名', audioUrl: version.audioUrl,
+    ipa, status, reviewer, notes: stringValue(annotation.notes).slice(0, 3000),
+    updatedAt: Date.now(),
+  }
+  const id = crypto.createHash('sha256').update(`${entryId}:${versionId}`).digest('hex')
+  await firestoreFetch(`/annotations/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(record).map(([key, value]) => [key, toFirestoreValue(value)])) }) }, config)
+  send(response, 200, { annotation: { id, ...record } })
+}
+
 function validateEntry(entry) {
   if (!stringValue(entry.hanzi)) return 'hanzi is required.'
   if (!stringValue(entry.mandarin)) return 'mandarin is required.'
@@ -506,6 +549,11 @@ export default async function handler(request, response) {
 
     if (request.method === 'POST') {
       const bodyData = parseBody(request.body)
+
+      if (bodyData.action === 'listAnnotations' || bodyData.action === 'saveAnnotation') {
+        await annotationAction(bodyData, response)
+        return
+      }
 
       if (bodyData.action === 'verifyAdmin') {
         requireAdmin(bodyData)
