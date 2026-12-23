@@ -1,3 +1,8 @@
+import manifestUrl from '@spelling-creator/spellophone/espeak-ng-data/manifest.json?url'
+import coreUrl from '@spelling-creator/spellophone/espeak-ng-data/core.bin.gz?url'
+import englishUrl from '@spelling-creator/spellophone/espeak-ng-data/en_dict.gz?url'
+import wasmUrl from '@spelling-creator/spellophone/wasm/espeak-ng.wasm?url'
+
 export async function decodeRecording(source) {
   const response = source instanceof Blob ? null : await fetch(source)
   if (response && !response.ok) throw new Error('无法读取原始录音。')
@@ -26,6 +31,14 @@ const sounds = {
 const keys = Object.keys(sounds).sort((a, b) => b.length - a.length)
 let synthesizer
 
+// Serve the engine data from this deployment rather than relying on a third-party CDN.
+function localSpeechData(url, options) {
+  const file = new URL(url).pathname.split('/').pop()
+  const assets = { 'manifest.json': manifestUrl, 'core.bin.gz': coreUrl, 'en_dict.gz': englishUrl }
+  if (!assets[file]) throw new Error(`缺少合成数据：${file}`)
+  return fetch(assets[file], options)
+}
+
 export async function synthesizeIpa(input) {
   let text = input.trim().replace(/[\[\]\/\s.]/g, '')
   if (!text) throw new Error('请先填写 IPA 音标。')
@@ -39,21 +52,15 @@ export async function synthesizeIpa(input) {
   }
   if (!parts.length) throw new Error('没有可合成的音素。')
   if (!synthesizer) {
-    const { createEspeak } = await import('@spelling-creator/spellophone/browser')
-    synthesizer = await createEspeak({ cdn: 'jsdelivr' }).catch((error) => { synthesizer = null; throw error })
+    synthesizer = import('@spelling-creator/spellophone/browser').then(({ createEspeak }) =>
+      createEspeak({ wasmUrl: new URL(wasmUrl, window.location.href), dataUrl: 'https://speech-data.invalid/', fetch: localSpeechData }))
+      .catch((error) => { synthesizer = null; throw error })
   }
-  const result = synthesizer.synthesize(`[[${parts.join(' ')}]]`, { voice: 'en-us', phonemes: true })
-  const context = new AudioContext()
-  try {
-    const buffer = context.createBuffer(1, result.samples.length, result.sampleRate)
-    const channel = buffer.getChannelData(0)
-    result.samples.forEach((sample, index) => { channel[index] = sample / 32768 })
-    await context.resume()
-    const node = context.createBufferSource()
-    node.buffer = buffer
-    node.connect(context.destination)
-    node.onended = () => context.close()
-    node.start()
-    return omittedTone
-  } catch (error) { await context.close(); throw error }
+  const engine = await synthesizer
+  const result = engine.synthesize(`[[${parts.join('')}]]`, { voice: 'en-us', phonemes: true })
+  if (!result.samples.length || !result.samples.some((sample) => Math.abs(sample) > 20)) {
+    throw new Error('合成器没有生成可播放的声音，请保留原音核对。')
+  }
+  const { encodeWav } = await import('@spelling-creator/spellophone/browser')
+  return { blob: new Blob([encodeWav(result.samples, result.sampleRate)], { type: 'audio/wav' }), omittedTone }
 }

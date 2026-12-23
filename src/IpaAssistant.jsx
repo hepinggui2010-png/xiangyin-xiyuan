@@ -5,6 +5,10 @@ export default function IpaAssistant({ source, value, onChange }) {
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('')
   const [notice, setNotice] = useState('')
+  const [audioUrl, setAudioUrl] = useState('')
+  const [synthesizing, setSynthesizing] = useState(false)
+  const audioUrlRef = useRef('')
+  const listenId = useRef(0)
   const worker = useRef(null)
   const timer = useRef(null)
 
@@ -14,7 +18,13 @@ export default function IpaAssistant({ source, value, onChange }) {
     clearTimeout(timer.current)
   }
   useEffect(() => () => stop(), [])
-  useEffect(() => { stop(); setDraft(''); setStatus(''); setNotice('') }, [source])
+  useEffect(() => {
+    stop(); listenId.current++
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+    audioUrlRef.current = ''; setAudioUrl(''); setSynthesizing(false)
+    setDraft(''); setStatus(''); setNotice('')
+  }, [source])
+  useEffect(() => () => { listenId.current++; if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current) }, [])
 
   async function recognize() {
     setStatus('正在读取录音'); setNotice('')
@@ -38,18 +48,25 @@ export default function IpaAssistant({ source, value, onChange }) {
   }
 
   async function listen(text) {
+    const id = ++listenId.current
+    setSynthesizing(true)
     setNotice('正在准备合成音…')
     try {
-      const omitted = await synthesizeIpa(text)
-      setNotice(omitted ? '合成音未还原声调或重音，仅供粗略对照。' : '合成音仅供粗略对照，不代表音标准确。')
-    } catch (error) { setNotice(error.message || '合成失败。') }
+      const { blob, omittedTone } = await synthesizeIpa(text)
+      if (id !== listenId.current) return
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+      const url = URL.createObjectURL(blob)
+      audioUrlRef.current = url; setAudioUrl(url)
+      setNotice(omittedTone ? '合成音未还原声调或重音。请点击下方播放，仅供粗略对照。' : '请点击下方播放。合成音使用近似音素，不代表方言或音标准确。')
+    } catch (error) { if (id === listenId.current) setNotice(error.message || '合成失败。') }
+    finally { if (id === listenId.current) setSynthesizing(false) }
   }
 
   return <div style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid #2a2310', borderRadius: 8 }}>
     <strong style={{ color: '#B8A070', fontSize: 14 }}>音标辅助（实验）</strong>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
       <button type="button" disabled={!source || Boolean(status)} onClick={recognize}>自动识别 IPA</button>
-      {value && <button type="button" onClick={() => listen(value)}>试听已填音标</button>}
+      {value && <button type="button" disabled={synthesizing} onClick={() => listen(value)}>试听已填音标</button>}
     </div>
     {status && <span style={{ color: '#B8A070' }}>{status}</span>}
     {draft && <>
@@ -57,11 +74,12 @@ export default function IpaAssistant({ source, value, onChange }) {
         <input value={draft} maxLength={240} onChange={(event) => setDraft(event.target.value)} />
       </label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <button type="button" onClick={() => listen(draft)}>试听候选音标</button>
+        <button type="button" disabled={synthesizing} onClick={() => listen(draft)}>试听候选音标</button>
         <button type="button" onClick={() => { onChange(draft); setNotice('已填入 IPA 栏，请保存词条后生效。') }}>填入 IPA 栏</button>
       </div>
     </>}
+    {audioUrl && <audio key={audioUrl} controls src={audioUrl} style={{ width: '100%' }} />}
     {notice && <span role="status" style={{ color: '#B8A070', fontSize: 13 }}>{notice}</span>}
-    <small style={{ color: '#B8A070' }}>请对照原音；合成音不支持全部方言音素和声调。首次识别需下载较大的模型。</small>
+    <small style={{ color: '#B8A070' }}>请以原音为准。识别可能漏掉方言音素，合成器不能还原声调，不适合据此确认音标。</small>
   </div>
 }
