@@ -232,6 +232,12 @@ function fromFirestoreDocument(document) {
   return entry
 }
 
+export async function getPublicEntry(id) {
+  const entryId = validateEntryId(id)
+  const document = await firestoreFetch(`/entries/${encodeURIComponent(entryId)}`)
+  return fromFirestoreDocument(document)
+}
+
 async function firestoreFetch(path, options = {}, config = {}) {
   const useServiceAccount = Boolean(config.requireServiceAccount)
   if (config.requireServiceAccount && !hasServiceAccount()) {
