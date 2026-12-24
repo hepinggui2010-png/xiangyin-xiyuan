@@ -14,7 +14,6 @@ const FIRESTORE_SCOPE = 'https://www.googleapis.com/auth/datastore'
 const ENTRY_FIELDS = [
   'tags',
   'characterTags',
-  'characterTags',
   'hanzi',
   'mandarin',
   'pinyin',
