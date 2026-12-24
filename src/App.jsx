@@ -22,6 +22,7 @@ import {
   Plus,
   GitMerge,
   Tag,
+  Share2,
   X,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -29,6 +30,7 @@ import { matchesSearch } from './search'
 import { withCharacterTags } from './characterTags'
 import IpaAssistant from './IpaAssistant'
 import AnnotationWorkbench from './AnnotationWorkbench'
+import ShareDialog from './ShareDialog'
 
 const VILLAGES = [
   '桐荣村',
@@ -378,7 +380,9 @@ async function uploadAudioBlob(audioBlob, hanzi) {
 }
 
 function App() {
-  const [activeTab, setActiveTab] = useState('record')
+  const [sharedId] = useState(() => new URLSearchParams(window.location.search).get('word') || '')
+  const [sharing, setSharing] = useState(null)
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).has('word') ? 'shared' : 'record')
   const [storedEntries, setEntries] = useState([])
   const entries = useMemo(() => withCharacterTags(storedEntries), [storedEntries])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -693,6 +697,14 @@ function App() {
         {adminActive && workbenchOpen && <AnnotationWorkbench entries={storedEntries} password={adminPassword} onClose={() => setWorkbenchOpen(false)} />}
 
         <div style={styles.content}>
+          {activeTab === 'shared' && (() => {
+            const entry = entries.find((item) => item.id === sharedId)
+            if (loadingEntries) return <p>正在打开词条…</p>
+            if (!entry) return <p>{loadError || '词条不存在或暂时无法加载。'}</p>
+            return <EntryCard entry={entry} liked={likedIds.has(entry.id)} adminActive={false}
+              onLike={() => handleLike(entry.id)} onPronunciation={() => setPronunciationEntry(entry)}
+              onSelectTag={handleSelectTag} onShare={() => setSharing(entry)} />
+          })()}
           {activeTab === 'record' && (
             <RecordView
               form={form}
@@ -722,6 +734,7 @@ function App() {
               onPronunciation={setPronunciationEntry}
               onMerge={setMergeTarget}
               onSelectTag={handleSelectTag}
+              onShare={setSharing}
             />
           )}
 
@@ -744,6 +757,7 @@ function App() {
               onPronunciation={setPronunciationEntry}
               onMerge={setMergeTarget}
               onSelectTag={handleSelectTag}
+              onShare={setSharing}
             />
           )}
 
@@ -761,7 +775,10 @@ function App() {
                 key={tab.id}
                 type="button"
                 title={tab.label}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id)
+                  if (new URLSearchParams(window.location.search).has('word')) window.history.replaceState(null, '', '/')
+                }}
                 style={{ ...styles.tabButton, ...(active ? styles.tabButtonActive : null) }}
               >
                 <Icon size={20} strokeWidth={active ? 2.5 : 2} />
@@ -783,6 +800,7 @@ function App() {
             onClose={() => setAdminOpen(false)}
           />
         )}
+        {sharing && <ShareDialog entry={sharing} onClose={() => setSharing(null)} />}
 
         {adminEditing && adminActive && (
           <EditEntryDialog
@@ -1035,6 +1053,7 @@ function LibraryView({
   onPronunciation,
   onMerge,
   onSelectTag,
+  onShare,
 }) {
   if (loading) {
     return (
@@ -1073,6 +1092,7 @@ function LibraryView({
             onPronunciation={() => onPronunciation(entry)}
             onMerge={() => onMerge(entry)}
             onSelectTag={onSelectTag}
+            onShare={() => onShare(entry)}
           />
         ))
       )}
@@ -1098,6 +1118,7 @@ function SearchView({
   onPronunciation,
   onMerge,
   onSelectTag,
+  onShare,
 }) {
   return (
     <section style={styles.stack}>
@@ -1167,6 +1188,7 @@ function SearchView({
             onPronunciation={() => onPronunciation(entry)}
             onMerge={() => onMerge(entry)}
             onSelectTag={onSelectTag}
+            onShare={() => onShare(entry)}
           />
         ))
       )}
@@ -1258,7 +1280,7 @@ function StatsView({ stats, onSelectContributor, onSelectTag }) {
   )
 }
 
-function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete, onPronunciation, onMerge, onSelectTag }) {
+function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete, onPronunciation, onMerge, onSelectTag, onShare }) {
   const [open, setOpen] = useState(false)
   const village = entry.villageLabel || entry.village || '未标注'
   const versions = pronunciationsFor(entry)
@@ -1308,6 +1330,9 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
       </div>
 
       <div style={styles.entryActions}>
+        <button type="button" onClick={onShare} style={styles.detailButton} title="分享词条">
+          <Share2 size={17} /> 分享
+        </button>
         <button type="button" onClick={onLike} disabled={liked} style={styles.likeButton}>
           <Heart size={17} fill={liked ? 'currentColor' : 'none'} />
           {entry.likes || 0}
