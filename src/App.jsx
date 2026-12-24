@@ -721,6 +721,7 @@ function App() {
               onDelete={handleDeleteEntry}
               onPronunciation={setPronunciationEntry}
               onMerge={setMergeTarget}
+              onSelectTag={handleSelectTag}
             />
           )}
 
@@ -742,6 +743,7 @@ function App() {
               onDelete={handleDeleteEntry}
               onPronunciation={setPronunciationEntry}
               onMerge={setMergeTarget}
+              onSelectTag={handleSelectTag}
             />
           )}
 
@@ -1032,6 +1034,7 @@ function LibraryView({
   onDelete,
   onPronunciation,
   onMerge,
+  onSelectTag,
 }) {
   if (loading) {
     return (
@@ -1069,6 +1072,7 @@ function LibraryView({
             onDelete={() => onDelete(entry)}
             onPronunciation={() => onPronunciation(entry)}
             onMerge={() => onMerge(entry)}
+            onSelectTag={onSelectTag}
           />
         ))
       )}
@@ -1093,6 +1097,7 @@ function SearchView({
   onDelete,
   onPronunciation,
   onMerge,
+  onSelectTag,
 }) {
   return (
     <section style={styles.stack}>
@@ -1161,6 +1166,7 @@ function SearchView({
             onDelete={() => onDelete(entry)}
             onPronunciation={() => onPronunciation(entry)}
             onMerge={() => onMerge(entry)}
+            onSelectTag={onSelectTag}
           />
         ))
       )}
@@ -1252,7 +1258,7 @@ function StatsView({ stats, onSelectContributor, onSelectTag }) {
   )
 }
 
-function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete, onPronunciation, onMerge }) {
+function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDelete, onPronunciation, onMerge, onSelectTag }) {
   const [open, setOpen] = useState(false)
   const village = entry.villageLabel || entry.village || '未标注'
   const versions = pronunciationsFor(entry)
@@ -1274,7 +1280,8 @@ function EntryCard({ entry, liked, adminActive, deleting, onLike, onEdit, onDele
           {collectTags(entry.tags).length > 0 && (
             <div style={styles.tagList}>
               {collectTags(entry.tags).map((tag) => (
-                <span key={tag} style={styles.tagChip}>#{tag}</span>
+                <button key={tag} type="button" onClick={() => onSelectTag(tag)}
+                  aria-label={`查看${tag}标签的词条`} style={{ ...styles.tagChip, cursor: 'pointer' }}>#{tag}</button>
               ))}
             </div>
           )}
