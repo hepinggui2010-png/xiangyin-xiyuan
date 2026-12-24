@@ -1,1 +1,1 @@
-{"rewrites":[{"destination":"https://ylqljwyr6eizozte.public.blob.vercel-storage.com/audio/:path*","source":"/audio/:path*"}]}
+{"rewrites":[{"source":"/word/:id","destination":"/api/word?id=:id"},{"destination":"https://ylqljwyr6eizozte.public.blob.vercel-storage.com/audio/:path*","source":"/audio/:path*"}]}
