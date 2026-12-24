@@ -3,10 +3,10 @@ import IpaAssistant from './IpaAssistant'
 import { annotationRequest } from './firebase'
 import { matchesSearch } from './search'
 
-const panel = { display: 'grid', gap: 12, padding: 14, border: '1px solid #2a2310', borderRadius: 8 }
-const input = { width: '100%', padding: 9, border: '1px solid #7a6a4a', borderRadius: 6, background: '#161208', color: '#F0E6C8' }
-const label = { display: 'grid', gap: 5, color: '#B8A070' }
-const button = { padding: '9px 12px', border: '1px solid #7a6a4a', borderRadius: 6, background: '#1d170d', color: '#F0E6C8', cursor: 'pointer' }
+const panel = { display: 'grid', gap: 12, padding: 14, border: '1px solid #25465e', background: '#11263a', borderRadius: 8 }
+const input = { width: '100%', padding: 9, border: '1px solid #61859d', borderRadius: 6, background: '#0b1d30', color: '#e8f4ff' }
+const label = { display: 'grid', gap: 5, color: '#a8c7d9' }
+const button = { padding: '9px 12px', border: '1px solid #61859d', borderRadius: 6, background: '#173249', color: '#55e1db', cursor: 'pointer' }
 
 function versionsFor(entry) {
   if (Array.isArray(entry.pronunciations) && entry.pronunciations.length) return entry.pronunciations
@@ -71,12 +71,12 @@ function PitchPlot({ source }) {
   const max = Math.ceil(Math.max(...voiced.map((p) => p.hz)) / 20) * 20 + 10
   const duration = points.at(-1).t || 1
   return <div>
-    <svg viewBox="0 0 340 130" role="img" aria-label="录音音高曲线" style={{ width: '100%', background: '#100d08' }}>
-      <path d="M 42 10 V 108 H 330" fill="none" stroke="#7a6a4a" />
-      <text x="2" y="18" fill="#B8A070" fontSize="10">{max} Hz</text>
-      <text x="2" y="108" fill="#B8A070" fontSize="10">{min} Hz</text>
-      {voiced.map((p, i) => <circle key={i} cx={42 + p.t / duration * 288} cy={108 - (p.hz - min) / (max - min) * 98} r="2" fill="#D4AF37" />)}
-      <text x="275" y="123" fill="#B8A070" fontSize="10">{duration.toFixed(2)} 秒</text>
+    <svg viewBox="0 0 340 130" role="img" aria-label="录音音高曲线" style={{ width: '100%', background: '#0a1b2c' }}>
+      <path d="M 42 10 V 108 H 330" fill="none" stroke="#61859d" />
+      <text x="2" y="18" fill="#a8c7d9" fontSize="10">{max} Hz</text>
+      <text x="2" y="108" fill="#a8c7d9" fontSize="10">{min} Hz</text>
+      {voiced.map((p, i) => <circle key={i} cx={42 + p.t / duration * 288} cy={108 - (p.hz - min) / (max - min) * 98} r="2" fill="#55e1db" />)}
+      <text x="275" y="123" fill="#a8c7d9" fontSize="10">{duration.toFixed(2)} 秒</text>
     </svg>
     <small>音高为自动估计，噪声、气声和入声可能导致误差；不能直接当作声调标注。</small>
   </div>
@@ -165,7 +165,7 @@ export default function AnnotationWorkbench({ entries, password, onClose }) {
 
   return <section style={panel}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <h2 style={{ margin: 0, color: '#F0E6C8', fontSize: 20 }}>方言音标标注工作台</h2>
+      <h2 style={{ margin: 0, color: '#e8f4ff', fontSize: 20 }}>方言音标标注工作台</h2>
       <button type="button" style={button} onClick={onClose}>关闭</button>
     </div>
     <small>不懂音标也可以先记录听感和疑问。自行整理不等于专业核对。</small>

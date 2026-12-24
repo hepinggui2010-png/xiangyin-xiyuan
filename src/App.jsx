@@ -64,18 +64,18 @@ const tabs = [
 ]
 
 const palette = {
-  page: '#0E0C09',
-  panel: '#161208',
-  panelSoft: '#1d170d',
-  border: '#2a2310',
-  gold: '#D4AF37',
-  goldSoft: '#B8A070',
-  text: '#F0E6C8',
-  dim: '#9f8b63',
-  brown: '#7a6a4a',
-  ink: '#080705',
-  jade: '#88b28a',
-  red: '#c76f55',
+  page: '#081321',
+  panel: '#11263a',
+  panelSoft: '#173249',
+  border: '#25465e',
+  gold: '#55e1db',
+  goldSoft: '#a8c7d9',
+  text: '#e8f4ff',
+  dim: '#86a8bf',
+  brown: '#61859d',
+  ink: '#08202c',
+  jade: '#70d8b3',
+  red: '#c76f75',
 }
 
 function todayString(date = new Date()) {
@@ -679,6 +679,10 @@ function App() {
           <div>
             <p style={styles.eyebrow}>溪源乡方言声音档案</p>
             <h1 style={styles.title}>乡音溪源</h1>
+          </div>
+          <div aria-hidden="true" style={styles.headerWave}>
+            {[12, 22, 36, 19, 44, 30, 16, 35, 22, 12].map((height, index) =>
+              <span key={index} style={{ height, width: 3, borderRadius: 4, background: palette.gold, opacity: 0.35 + index * 0.055 }} />)}
           </div>
           <button
             type="button"
@@ -1713,10 +1717,10 @@ const styles = {
     alignItems: 'center',
     gap: 12,
     minHeight: 40,
-    borderBottom: '1px solid #2a2310',
+    borderBottom: `1px solid ${palette.border}`,
   },
   tagStatName: {
-    color: '#D4AF37',
+    color: palette.gold,
     overflowWrap: 'anywhere',
     minWidth: 0,
   },
@@ -1729,28 +1733,26 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    border: '1px solid #2a2310',
+    border: `1px solid ${palette.border}`,
     borderRadius: 8,
-    background: '#1d170d',
-    color: '#D4AF37',
+    background: palette.panelSoft,
+    color: palette.gold,
     padding: '6px 10px',
     font: 'inherit',
     cursor: 'pointer',
   },
   page: {
     minHeight: '100vh',
-    background:
-      'radial-gradient(circle at 50% -10%, rgba(212,175,55,0.13), transparent 34%), linear-gradient(180deg, #0E0C09 0%, #080705 100%)',
+    background: '#081321',
     color: palette.text,
     display: 'flex',
     justifyContent: 'center',
   },
   phoneFrame: {
     width: '100%',
-    maxWidth: 480,
+    maxWidth: 640,
     minHeight: '100vh',
-    background:
-      'linear-gradient(180deg, rgba(22,18,8,0.96), rgba(14,12,9,0.98)), repeating-linear-gradient(90deg, rgba(240,230,200,0.025) 0, rgba(240,230,200,0.025) 1px, transparent 1px, transparent 12px)',
+    background: '#0c1b2b',
     borderLeft: `1px solid ${palette.border}`,
     borderRight: `1px solid ${palette.border}`,
     position: 'relative',
@@ -1762,7 +1764,10 @@ const styles = {
     justifyContent: 'space-between',
     padding: '28px 20px 18px',
     borderBottom: `1px solid ${palette.border}`,
+    background: '#10283d',
+    gap: 12,
   },
+  headerWave: { display: 'flex', alignItems: 'center', gap: 3, height: 48, overflow: 'hidden', flex: '0 1 90px' },
   eyebrow: {
     margin: 0,
     color: palette.goldSoft,
@@ -1781,7 +1786,7 @@ const styles = {
     width: 48,
     height: 48,
     borderRadius: 8,
-    border: `1px solid ${palette.gold}`,
+    border: `1px solid ${palette.border}`,
     background: 'transparent',
     color: palette.gold,
     display: 'grid',
@@ -1789,8 +1794,8 @@ const styles = {
     cursor: 'pointer',
   },
   headerSealActive: {
-    background: 'rgba(212, 175, 55, 0.13)',
-    boxShadow: '0 0 0 1px rgba(212, 175, 55, 0.18) inset',
+    background: 'rgba(85, 225, 219, 0.13)',
+    boxShadow: '0 0 0 1px rgba(85, 225, 219, 0.18) inset',
   },
   adminNotice: {
     margin: 0,
@@ -1832,7 +1837,7 @@ const styles = {
     boxSizing: 'border-box',
     borderRadius: 8,
     border: `1px solid ${palette.border}`,
-    background: '#100d08',
+    background: '#0b1d30',
     color: palette.text,
     padding: '10px 12px',
     font: 'inherit',
@@ -1906,7 +1911,7 @@ const styles = {
   waveWrap: {
     height: 56,
     borderRadius: 8,
-    background: '#0d0a06',
+    background: '#0a1b2c',
     border: `1px solid ${palette.border}`,
     display: 'flex',
     alignItems: 'center',
@@ -1965,7 +1970,7 @@ const styles = {
     minHeight: 50,
     border: 0,
     borderRadius: 8,
-    background: `linear-gradient(135deg, ${palette.gold}, #f1cf66)`,
+    background: `linear-gradient(135deg, ${palette.gold}, #75c7f2)`,
     color: palette.ink,
     font: 'inherit',
     fontWeight: 700,
@@ -2011,7 +2016,7 @@ const styles = {
     minHeight: 150,
     borderRadius: 8,
     border: `1px dashed ${palette.border}`,
-    background: 'rgba(22, 18, 8, 0.62)',
+    background: '#11263a',
     color: palette.dim,
     display: 'grid',
     placeItems: 'center',
@@ -2051,8 +2056,8 @@ const styles = {
     wordBreak: 'break-word',
   },
   villageTag: {
-    border: `1px solid rgba(212, 175, 55, 0.34)`,
-    background: 'rgba(212, 175, 55, 0.09)',
+    border: `1px solid ${palette.border}`,
+    background: 'rgba(85, 225, 219, 0.09)',
     color: palette.gold,
     borderRadius: 999,
     padding: '4px 8px',
@@ -2080,7 +2085,7 @@ const styles = {
     flex: '0 0 auto',
     borderRadius: 8,
     border: `1px solid ${palette.border}`,
-    background: '#0d0a06',
+    background: '#0a1b2c',
     color: palette.gold,
     display: 'grid',
     placeItems: 'center',
@@ -2225,7 +2230,7 @@ const styles = {
   chartTrack: {
     height: 10,
     borderRadius: 999,
-    background: '#0d0a06',
+    background: '#0a1b2c',
     overflow: 'hidden',
     border: `1px solid ${palette.border}`,
   },
@@ -2250,7 +2255,7 @@ const styles = {
     gridTemplateColumns: '30px minmax(0, 1fr) 36px',
     alignItems: 'center',
     gap: 8,
-    borderBottom: `1px solid rgba(42,35,16,0.72)`,
+    borderBottom: `1px solid ${palette.border}`,
   },
   rankIndex: {
     color: palette.gold,
@@ -2312,7 +2317,7 @@ const styles = {
     position: 'fixed',
     inset: 0,
     zIndex: 20,
-    background: 'rgba(8, 7, 5, 0.72)',
+    background: 'rgba(4, 14, 25, 0.78)',
     display: 'grid',
     placeItems: 'end center',
     padding: '18px 12px',
@@ -2324,7 +2329,7 @@ const styles = {
     overflow: 'auto',
     borderRadius: 8,
     border: `1px solid ${palette.border}`,
-    background: '#100d08',
+    background: '#11263a',
     padding: 16,
     boxShadow: '0 18px 48px rgba(0,0,0,0.45)',
   },
@@ -2351,7 +2356,7 @@ const styles = {
     height: 74,
     boxSizing: 'border-box',
     borderTop: `1px solid ${palette.border}`,
-    background: 'rgba(14, 12, 9, 0.96)',
+    background: 'rgba(12, 27, 43, 0.98)',
     backdropFilter: 'blur(14px)',
     display: 'grid',
     gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
@@ -2372,7 +2377,7 @@ const styles = {
   },
   tabButtonActive: {
     color: palette.gold,
-    background: 'rgba(212, 175, 55, 0.11)',
+    background: 'rgba(85, 225, 219, 0.12)',
   },
   tabLabel: {
     fontSize: 12,

@@ -62,15 +62,15 @@ export default function IpaAssistant({ source, value, onChange }) {
     finally { if (id === listenId.current) setSynthesizing(false) }
   }
 
-  return <div style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid #2a2310', borderRadius: 8 }}>
-    <strong style={{ color: '#B8A070', fontSize: 14 }}>音标辅助（实验）</strong>
+  return <div style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid #25465e', borderRadius: 8 }}>
+    <strong style={{ color: '#a8c7d9', fontSize: 14 }}>音标辅助（实验）</strong>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
       <button type="button" disabled={!source || Boolean(status)} onClick={recognize}>自动识别 IPA</button>
       {value && <button type="button" disabled={synthesizing} onClick={() => listen(value)}>试听已填音标</button>}
     </div>
-    {status && <span style={{ color: '#B8A070' }}>{status}</span>}
+    {status && <span style={{ color: '#a8c7d9' }}>{status}</span>}
     {draft && <>
-      <label style={{ display: 'grid', gap: 5, color: '#B8A070' }}>候选 IPA（可修改）
+      <label style={{ display: 'grid', gap: 5, color: '#a8c7d9' }}>候选 IPA（可修改）
         <input value={draft} maxLength={240} onChange={(event) => setDraft(event.target.value)} />
       </label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -79,7 +79,7 @@ export default function IpaAssistant({ source, value, onChange }) {
       </div>
     </>}
     {audioUrl && <audio key={audioUrl} controls src={audioUrl} style={{ width: '100%' }} />}
-    {notice && <span role="status" style={{ color: '#B8A070', fontSize: 13 }}>{notice}</span>}
-    <small style={{ color: '#B8A070' }}>请以原音为准。识别可能漏掉方言音素，合成器不能还原声调，不适合据此确认音标。</small>
+    {notice && <span role="status" style={{ color: '#a8c7d9', fontSize: 13 }}>{notice}</span>}
+    <small style={{ color: '#a8c7d9' }}>请以原音为准。识别可能漏掉方言音素，合成器不能还原声调，不适合据此确认音标。</small>
   </div>
 }

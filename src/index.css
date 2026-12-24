@@ -4,9 +4,9 @@
 
 html {
   min-width: 320px;
-  background: #0E0C09;
-  color: #F0E6C8;
-  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  background: #081321;
+  color: #e8f4ff;
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -33,16 +33,16 @@ button:disabled {
 
 input::placeholder,
 textarea::placeholder {
-  color: #7a6a4a;
+  color: #86a8bf;
 }
 
 select option {
-  background: #161208;
-  color: #F0E6C8;
+  background: #11263a;
+  color: #e8f4ff;
 }
 
 audio {
-  accent-color: #D4AF37;
+  accent-color: #55e1db;
 }
 
 @keyframes spin {
