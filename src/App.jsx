@@ -1133,12 +1133,17 @@ function SearchView({
   onSelectTag,
   onShare,
 }) {
+  const searchInputRef = useRef(null)
+  function releaseSearchFocus() {
+    if (document.activeElement === searchInputRef.current) searchInputRef.current.blur()
+  }
   return (
     <section style={styles.stack}>
       <div style={styles.searchPanel}>
         <label style={styles.searchBox}>
           <Search size={18} />
           <input
+            ref={searchInputRef}
             value={searchText}
             onChange={(event) => onSearch(event.target.value)}
             maxLength={100}
@@ -1185,6 +1190,7 @@ function SearchView({
         <span style={styles.countPill}>{entries.length} 条</span>
       </div>
 
+      <div style={styles.stack} onPointerDownCapture={releaseSearchFocus} onPlayCapture={releaseSearchFocus}>
       {entries.length === 0 ? (
         <EmptyState text="没有匹配的词条。" />
       ) : (
@@ -1205,6 +1211,7 @@ function SearchView({
           />
         ))
       )}
+      </div>
     </section>
   )
 }
