@@ -941,6 +941,9 @@ function EntryFields({ form, onChange, contributorOptions = [], tagOptions = [] 
 
 function TagField({ form, onChange, options }) {
   const tags = Array.isArray(form.tags) ? form.tags : []
+  const [tagSearch, setTagSearch] = useState('')
+  const availableTags = options.filter((tag) => !tags.includes(tag))
+  const matchingTags = availableTags.filter((tag) => matchesSearch([tag], tagSearch))
   function addTags() {
     onChange('tags', collectTags(tags, form.tagInput))
     onChange('tagInput', '')
@@ -962,18 +965,24 @@ function TagField({ form, onChange, options }) {
           style={styles.input}
         />
       </label>
-      {options.some((tag) => !tags.includes(tag)) && (
-        <select
-          value=""
-          aria-label="选择已有标签"
-          style={styles.input}
-          onChange={(event) => onChange('tags', collectTags([...tags, event.target.value]))}
-        >
-          <option value="">选择已有标签</option>
-          {options.filter((tag) => !tags.includes(tag)).map((tag) => (
-            <option key={tag} value={tag}>#{tag}</option>
-          ))}
-        </select>
+      {availableTags.length > 0 && (
+        <div style={styles.field}>
+          <label style={styles.field}>
+            <span style={styles.label}>搜索已有标签</span>
+            <input type="search" value={tagSearch} onChange={(event) => setTagSearch(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault() }}
+              placeholder="输入标签名，支持简繁模糊搜索" style={styles.input} maxLength={60} />
+          </label>
+          <select value="" aria-label="选择已有标签" style={styles.input} disabled={!matchingTags.length}
+            onChange={(event) => {
+              if (!event.target.value) return
+              onChange('tags', collectTags([...tags, event.target.value]))
+              setTagSearch('')
+            }}>
+            <option value="">{matchingTags.length ? `选择已有标签（${matchingTags.length}）` : '没有匹配的标签'}</option>
+            {matchingTags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}
+          </select>
+        </div>
       )}
       <button type="button" onClick={addTags} disabled={!form.tagInput?.trim()} style={styles.secondaryButton}>
         添加标签
