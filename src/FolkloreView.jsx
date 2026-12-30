@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, ScrollText, Trash2 } from 'lucide-react'
+import { upload } from '@vercel/blob/client'
 
 const categories = ['故事', '顺口溜', '成语', '谚语', '歇后语', '其他']
 const initialForm = { title: '', category: '故事', transcript: '', interpretation: '', village: '桐荣村', custom: '', contributor: '' }
@@ -14,7 +15,6 @@ async function request(action, data = {}) {
 }
 
 async function uploadRecording(blob) {
-  const { upload } = await import('@vercel/blob/client')
   // Some browsers label an audio-only WebM recording as video/webm.
   const reportedType = blob.type.split(';')[0].toLowerCase() || 'audio/webm'
   const type = reportedType === 'video/webm' ? 'audio/webm'
