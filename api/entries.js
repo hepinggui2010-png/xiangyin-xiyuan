@@ -336,6 +336,57 @@ async function annotationAction(data, response) {
   send(response, 200, { annotation: { id, ...record } })
 }
 
+async function folkloreAction(data, response) {
+  const config = { requireServiceAccount: true }
+  if (data.action === 'listFolklore') {
+    const documents = []
+    let token = ''
+    do {
+      const query = new URLSearchParams({ pageSize: '100' })
+      if (token) query.set('pageToken', token)
+      const page = await firestoreFetch(`/folklore?${query}`, {}, config)
+      documents.push(...(page.documents || []))
+      token = page.nextPageToken || ''
+    } while (token)
+    const items = documents.map((doc) => ({ id: doc.name.split('/').pop(),
+      ...Object.fromEntries(Object.entries(doc.fields || {}).map(([key, value]) => [key, fromFirestoreValue(value)])) }))
+    items.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    response.setHeader('Cache-Control', 'no-store')
+    send(response, 200, { items })
+    return
+  }
+  if (data.action === 'deleteFolklore') {
+    requireAdmin(data)
+    const id = validateEntryId(data.id)
+    await firestoreFetch(`/folklore/${encodeURIComponent(id)}`, { method: 'DELETE' }, config)
+    send(response, 200, { ok: true })
+    return
+  }
+  const item = data.item || {}
+  const title = stringValue(item.title)
+  const transcript = String(item.transcript || '').trim().replace(/\r\n?/g, '\n')
+  const interpretation = String(item.interpretation || '').trim().replace(/\r\n?/g, '\n')
+  const village = stringValue(item.villageLabel)
+  const contributor = stringValue(item.contributor) || '匿名'
+  const categories = ['故事', '顺口溜', '成语', '谚语', '歇后语', '其他']
+  if (!title || title.length > 100 || !transcript || transcript.length > 30000 ||
+      interpretation.length > 30000 || !village || village.length > 60 || contributor.length > 40 ||
+      !categories.includes(item.category)) throw new Error('请检查标题、文字记录、类别和村庄。')
+  let audioUrl = ''
+  if (item.audioUrl) {
+    let url
+    try { url = new URL(item.audioUrl) } catch { throw new Error('录音地址无效。') }
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.public.blob.vercel-storage.com') ||
+        !url.pathname.includes('/audio/folklore/')) throw new Error('录音地址无效。')
+    audioUrl = url.href
+  }
+  const record = { title, transcript, interpretation, category: item.category, villageLabel: village,
+    contributor, audioUrl, createdAt: Date.now() }
+  const saved = await firestoreFetch('/folklore', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(record).map(([key, value]) => [key, toFirestoreValue(value)])) }) }, config)
+  send(response, 200, { item: { ...record, id: saved.name.split('/').pop() } })
+}
+
 function validateEntry(entry) {
   if (!stringValue(entry.hanzi)) return 'hanzi is required.'
   if (!stringValue(entry.mandarin)) return 'mandarin is required.'
@@ -554,6 +605,11 @@ export default async function handler(request, response) {
 
     if (request.method === 'POST') {
       const bodyData = parseBody(request.body)
+
+      if (['listFolklore', 'createFolklore', 'deleteFolklore'].includes(bodyData.action)) {
+        await folkloreAction(bodyData, response)
+        return
+      }
 
       if (bodyData.action === 'listAnnotations' || bodyData.action === 'saveAnnotation') {
         await annotationAction(bodyData, response)
