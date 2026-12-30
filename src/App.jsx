@@ -22,6 +22,7 @@ import {
   Plus,
   GitMerge,
   Tag,
+  ScrollText,
   Share2,
   X,
 } from 'lucide-react'
@@ -31,6 +32,7 @@ import { withCharacterTags } from './characterTags'
 import IpaAssistant from './IpaAssistant'
 import AnnotationWorkbench from './AnnotationWorkbench'
 import ShareDialog from './ShareDialog'
+import FolkloreView from './FolkloreView'
 
 const VILLAGES = [
   '桐荣村',
@@ -61,6 +63,7 @@ const tabs = [
   { id: 'library', label: '词库', icon: BookOpen },
   { id: 'search', label: '搜索', icon: Search },
   { id: 'stats', label: '统计', icon: BarChart3 },
+  { id: 'folklore', label: '民俗', icon: ScrollText },
 ]
 
 const palette = {
@@ -196,7 +199,7 @@ function collectTags(tags, input = '') {
     .filter((tag) => tag && tag.length <= 60 && !tag.includes('#')))]
 }
 
-function useRecorder() {
+function useRecorder({ flexibleMime = false } = {}) {
   const [recording, setRecording] = useState(false)
   const [recordSeconds, setRecordSeconds] = useState(0)
   const [waveBars, setWaveBars] = useState(Array.from({ length: 24 }, () => 12))
@@ -278,10 +281,9 @@ function useRecorder() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       mediaStreamRef.current = stream
 
-      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm'
-      const recorder = new MediaRecorder(stream, { mimeType: preferredMime })
+      const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', ...(flexibleMime ? ['audio/mp4', 'audio/ogg'] : [])]
+        .find((type) => MediaRecorder.isTypeSupported(type))
+      const recorder = new MediaRecorder(stream, preferredMime ? { mimeType: preferredMime } : undefined)
       chunksRef.current = []
 
       recorder.ondataavailable = (event) => {
@@ -289,7 +291,7 @@ function useRecorder() {
       }
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
+        const blob = new Blob(chunksRef.current, { type: flexibleMime ? (recorder.mimeType || 'audio/webm') : 'audio/webm' })
         const previewUrl = URL.createObjectURL(blob)
         setAudioBlob(blob)
         setPreviewUrl(previewUrl)
@@ -382,7 +384,10 @@ async function uploadAudioBlob(audioBlob, hanzi) {
 function App() {
   const [sharedId] = useState(() => new URLSearchParams(window.location.search).get('word') || '')
   const [sharing, setSharing] = useState(null)
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).has('word') ? 'shared' : 'record')
+  const [activeTab, setActiveTab] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.has('word') ? 'shared' : params.has('folklore') ? 'folklore' : 'record'
+  })
   const [storedEntries, setEntries] = useState([])
   const entries = useMemo(() => withCharacterTags(storedEntries), [storedEntries])
   const [loadingEntries, setLoadingEntries] = useState(true)
@@ -773,6 +778,8 @@ function App() {
           {activeTab === 'stats' && (
             <StatsView stats={stats} onSelectContributor={handleSelectContributor} onSelectTag={handleSelectTag} />
           )}
+          {activeTab === 'folklore' && <FolkloreSection contributorOptions={contributorNames}
+            adminActive={adminActive} adminPassword={adminPassword} />}
         </div>
 
         <nav style={styles.tabBar} aria-label="主导航">
@@ -786,7 +793,11 @@ function App() {
                 title={tab.label}
                 onClick={() => {
                   setActiveTab(tab.id)
-                  if (new URLSearchParams(window.location.search).has('word')) window.history.replaceState(null, '', '/')
+                  const url = new URL(window.location.href)
+                  if (url.searchParams.has('word') || url.searchParams.has('folklore')) {
+                    url.searchParams.delete('word'); url.searchParams.delete('folklore')
+                    window.history.replaceState(null, '', url)
+                  }
                 }}
                 style={{ ...styles.tabButton, ...(active ? styles.tabButtonActive : null) }}
               >
@@ -827,6 +838,12 @@ function App() {
       </section>
     </main>
   )
+}
+
+function FolkloreSection(props) {
+  const recorder = useRecorder({ flexibleMime: true })
+  return <FolkloreView {...props} recorder={recorder} RecorderPanel={RecorderPanel}
+    villages={VILLAGES} styles={styles} playableAudioUrl={playableAudioUrl} />
 }
 
 function RecordView({
