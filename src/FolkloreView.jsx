@@ -15,12 +15,15 @@ async function request(action, data = {}) {
 
 async function uploadRecording(blob) {
   const { upload } = await import('@vercel/blob/client')
-  const type = blob.type.split(';')[0] || 'audio/webm'
+  // Some browsers label an audio-only WebM recording as video/webm.
+  const reportedType = blob.type.split(';')[0].toLowerCase() || 'audio/webm'
+  const type = reportedType === 'video/webm' ? 'audio/webm'
+    : reportedType === 'video/mp4' ? 'audio/mp4' : reportedType
   const extension = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' }[type]
   if (!extension) throw new Error('当前录音格式不支持上传，请换用其他浏览器。')
   const file = new File([blob], `recording.${extension}`, { type })
   const result = await upload(`audio/folklore/${Date.now()}-${crypto.randomUUID()}.${extension}`, file, {
-    access: 'public', handleUploadUrl: '/api/upload-folklore-audio', multipart: true,
+    access: 'public', contentType: type, handleUploadUrl: '/api/upload-folklore-audio', multipart: true,
   })
   return result.url
 }
