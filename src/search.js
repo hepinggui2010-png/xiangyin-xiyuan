@@ -41,3 +41,17 @@ export function matchesSearch(values, query) {
   const normalized = values.map(normalize)
   return terms.every((term) => normalized.some((value) => fuzzyMatch(value, term)))
 }
+
+// Prefer the entry name over matches found only in definitions or tags.
+export function searchTitleRank(title, query) {
+  const name = normalize(title)
+  const fullQuery = normalize(query)
+  if (!fullQuery) return 0
+  if (name === fullQuery) return 0
+  if (name.startsWith(fullQuery)) return 1
+  if (name.includes(fullQuery)) return 2
+  const terms = String(query || '').trim().split(/\s+/).map(normalize).filter(Boolean)
+  if (terms.every((term) => name.includes(term))) return 3
+  if (terms.every((term) => fuzzyMatch(name, term))) return 4
+  return 5
+}

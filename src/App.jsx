@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { matchesSearch } from './search'
+import { matchesSearch, searchTitleRank } from './search'
 import { withCharacterTags } from './characterTags'
 import IpaAssistant from './IpaAssistant'
 import AnnotationWorkbench from './AnnotationWorkbench'
@@ -486,7 +486,7 @@ function App() {
   )
 
   const filteredEntries = useMemo(() => {
-    return entries.filter((entry) => {
+    const results = entries.filter((entry) => {
       const villageLabel = entry.villageLabel || entry.village || ''
       const contributor = cleanText(entry.contributor) || '匿名'
       const versions = pronunciationsFor(entry)
@@ -498,6 +498,11 @@ function App() {
       const tagMatches = !tagFilter || collectTags(entry.tags).includes(tagFilter)
       return textMatches && villageMatches && contributorMatches && tagMatches
     })
+    if (!searchText.trim()) return results
+    return results
+      .map((entry) => ({ entry, rank: searchTitleRank(entry.hanzi, searchText) }))
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ entry }) => entry)
   }, [entries, searchText, villageFilter, contributorFilter, tagFilter])
 
   function updateForm(field, value) {
