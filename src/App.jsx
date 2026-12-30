@@ -61,9 +61,9 @@ const EMPTY_FORM = {
 const tabs = [
   { id: 'record', label: '录音', icon: Mic },
   { id: 'library', label: '词库', icon: BookOpen },
+  { id: 'folklore', label: '民俗', icon: ScrollText },
   { id: 'search', label: '搜索', icon: Search },
   { id: 'stats', label: '统计', icon: BarChart3 },
-  { id: 'folklore', label: '民俗', icon: ScrollText },
 ]
 
 const palette = {
@@ -2397,7 +2397,8 @@ const styles = {
     background: 'rgba(12, 27, 43, 0.98)',
     backdropFilter: 'blur(14px)',
     display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+    gridTemplateRows: 'minmax(0, 1fr)',
     padding: '8px 8px 10px',
     zIndex: 5,
   },
