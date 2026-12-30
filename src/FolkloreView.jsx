@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, ScrollText, Trash2 } from 'lucide-react'
-import { upload } from '@vercel/blob/client'
 
 const categories = ['故事', '顺口溜', '成语', '谚语', '歇后语', '其他']
 const initialForm = { title: '', category: '故事', transcript: '', interpretation: '', village: '桐荣村', custom: '', contributor: '' }
@@ -15,16 +14,22 @@ async function request(action, data = {}) {
 }
 
 async function uploadRecording(blob) {
-  // Some browsers label an audio-only WebM recording as video/webm.
+  if (blob.size > 3 * 1024 * 1024) throw new Error('录音超过 3 MB，请分成较短的几段分别保存。')
   const reportedType = blob.type.split(';')[0].toLowerCase() || 'audio/webm'
   const type = reportedType === 'video/webm' ? 'audio/webm'
     : reportedType === 'video/mp4' ? 'audio/mp4' : reportedType
-  const extension = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' }[type]
-  if (!extension) throw new Error('当前录音格式不支持上传，请换用其他浏览器。')
-  const file = new File([blob], `recording.${extension}`, { type })
-  const result = await upload(`audio/folklore/${Date.now()}-${crypto.randomUUID()}.${extension}`, file, {
-    access: 'public', contentType: type, handleUploadUrl: '/api/upload-folklore-audio', multipart: true,
+  if (!['audio/webm', 'audio/mp4', 'audio/ogg'].includes(type)) throw new Error('当前录音格式不支持上传，请换用其他浏览器。')
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.onerror = () => reject(new Error('录音读取失败，请重试。'))
+    reader.readAsDataURL(blob)
   })
+  const response = await fetch('/api/upload-folklore-audio', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contentType: type, data }) })
+  let result
+  try { result = await response.json() } catch { throw new Error('录音上传服务暂时无法响应，请稍后重试。') }
+  if (!response.ok || !result.url) throw new Error(result.error || '录音上传失败。')
   return result.url
 }
 
