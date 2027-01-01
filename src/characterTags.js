@@ -18,3 +18,9 @@ export function withCharacterTags(entries) {
     return { ...entry, tags: [...new Set([...manual, ...generated])], characterTags: generated }
   })
 }
+
+export function withTagAliases(entries, aliases = {}) {
+  const displayTag = (tag) => Object.prototype.hasOwnProperty.call(aliases, tag) ? aliases[tag] : tag
+  return entries.map((entry) => ({ ...entry, tags: [...new Set((entry.tags || []).map(displayTag))],
+    characterTags: [...new Set((entry.characterTags || []).map(displayTag))] }))
+}

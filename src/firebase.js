@@ -31,14 +31,15 @@ export function subscribeToEntries(onData, onError) {
       const result = await apiRequest('/api/entries')
       if (!Array.isArray(result.entries)) throw new Error('词库返回格式异常。')
       if (!cancelled) {
-        onData(result.entries)
-        try { localStorage.setItem(cacheKey, JSON.stringify(result.entries)) } catch {}
+        onData(result.entries, result.tagAliases || {})
+        try { localStorage.setItem(cacheKey, JSON.stringify({ entries: result.entries, tagAliases: result.tagAliases || {} })) } catch {}
       }
     } catch (error) {
       if (!cancelled) {
         try {
           const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
-          if (Array.isArray(cached) && cached.length) onData(cached)
+          if (Array.isArray(cached) && cached.length) onData(cached, {})
+          else if (Array.isArray(cached?.entries)) onData(cached.entries, cached.tagAliases || {})
         } catch {}
         onError(error)
       }
@@ -54,6 +55,11 @@ export function subscribeToEntries(onData, onError) {
     cancelled = true
     window.removeEventListener('refresh-entries', loadEntries)
   }
+}
+
+export function renameTag(oldTag, newTag, adminPassword) {
+  return apiRequest('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'renameTag', oldTag, newTag, adminPassword }) })
 }
 
 export function createEntry(entry) {

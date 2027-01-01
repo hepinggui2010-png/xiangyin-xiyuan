@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { matchesSearch, searchTitleRank } from './search'
-import { withCharacterTags } from './characterTags'
+import { withCharacterTags, withTagAliases } from './characterTags'
 import IpaAssistant from './IpaAssistant'
 import AnnotationWorkbench from './AnnotationWorkbench'
 import ShareDialog from './ShareDialog'
@@ -389,7 +389,8 @@ function App() {
     return params.has('word') ? 'shared' : params.has('folklore') ? 'folklore' : 'record'
   })
   const [storedEntries, setEntries] = useState([])
-  const entries = useMemo(() => withCharacterTags(storedEntries), [storedEntries])
+  const [tagAliases, setTagAliases] = useState({})
+  const entries = useMemo(() => withTagAliases(withCharacterTags(storedEntries), tagAliases), [storedEntries, tagAliases])
   const [loadingEntries, setLoadingEntries] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
@@ -424,8 +425,9 @@ function App() {
       .then(({ subscribeToEntries }) => {
         if (cancelled) return
         unsubscribe = subscribeToEntries(
-          (items) => {
+          (items, aliases) => {
             setEntries(items)
+            setTagAliases(aliases || {})
             setLoadingEntries(false)
             setLoadError('')
           },
@@ -776,7 +778,13 @@ function App() {
           )}
 
           {activeTab === 'stats' && (
-            <StatsView stats={stats} onSelectContributor={handleSelectContributor} onSelectTag={handleSelectTag} />
+            <StatsView stats={stats} onSelectContributor={handleSelectContributor} onSelectTag={handleSelectTag}
+              adminActive={adminActive} onRenameTag={async (oldTag, newTag) => {
+                const { renameTag } = await import('./firebase')
+                const result = await renameTag(oldTag, newTag, adminPassword)
+                setTagAliases(result.aliases || {})
+                if (tagFilter === oldTag) setTagFilter(newTag)
+              }} />
           )}
           {activeTab === 'folklore' && <FolkloreSection contributorOptions={contributorNames}
             adminActive={adminActive} adminPassword={adminPassword} />}
@@ -1238,7 +1246,25 @@ function SearchView({
   )
 }
 
-function StatsView({ stats, onSelectContributor, onSelectTag }) {
+function StatsView({ stats, onSelectContributor, onSelectTag, adminActive, onRenameTag }) {
+  const [editingTag, setEditingTag] = useState('')
+  const [newTag, setNewTag] = useState('')
+  const [tagError, setTagError] = useState('')
+  const [savingTag, setSavingTag] = useState(false)
+
+  async function saveTag(event) {
+    event.preventDefault()
+    const value = newTag.trim().replace(/^#+/, '')
+    if (!value || value.length > 60 || /[#\s]/.test(value)) {
+      setTagError('请输入不含空格和 # 的标签名（最多60字）。')
+      return
+    }
+    if (value === editingTag) { setEditingTag(''); return }
+    setSavingTag(true); setTagError('')
+    try { await onRenameTag(editingTag, value); setEditingTag('') }
+    catch (error) { setTagError(error.message || '修改失败，请重试。') }
+    finally { setSavingTag(false) }
+  }
   const maxVillageCount = Math.max(1, ...stats.villageCounts.map(([, count]) => count))
 
   return (
@@ -1305,15 +1331,25 @@ function StatsView({ stats, onSelectContributor, onSelectTag }) {
         ) : (
           <div style={styles.rankList}>
             {stats.tagCounts.map(([tag, count]) => (
-              <button key={tag} type="button" onClick={() => onSelectTag(tag)}
-                aria-label={`查看${tag}标签的词条`}
-                style={{ ...styles.tagStatRow, width: '100%', background: 'transparent', border: 0,
-                  borderBottom: `1px solid ${palette.border}`, cursor: 'pointer', textAlign: 'left' }}>
-                <span style={{ ...styles.tagStatName, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Tag size={16} /> #{tag}
-                </span>
-                <strong style={styles.rankCount}>{count} 条</strong>
-              </button>
+              <div key={tag} style={{ borderBottom: `1px solid ${palette.border}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button type="button" onClick={() => onSelectTag(tag)} aria-label={`查看${tag}标签的词条`}
+                    style={{ ...styles.tagStatRow, flex: 1, background: 'transparent', border: 0, cursor: 'pointer', textAlign: 'left' }}>
+                    <span style={{ ...styles.tagStatName, display: 'flex', alignItems: 'center', gap: 6 }}><Tag size={16} /> #{tag}</span>
+                    <strong style={styles.rankCount}>{count} 条</strong>
+                  </button>
+                  {adminActive && <button type="button" title={`修改标签 ${tag}`} aria-label={`修改标签 ${tag}`}
+                    style={styles.iconButton} onClick={() => { setEditingTag(tag); setNewTag(tag); setTagError('') }}><Pencil size={16} /></button>}
+                </div>
+                {adminActive && editingTag === tag && <form onSubmit={saveTag} style={styles.form}>
+                  <input aria-label="新标签名称" value={newTag} maxLength={60} onChange={(event) => setNewTag(event.target.value)} style={styles.input} />
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button disabled={savingTag} type="submit" style={styles.primaryButton}>保存改名</button>
+                    <button type="button" onClick={() => setEditingTag('')} style={styles.secondaryButton}>取消</button>
+                  </div>
+                  {tagError && <p role="alert" style={styles.errorText}>{tagError}</p>}
+                </form>}
+              </div>
             ))}
           </div>
         )}
