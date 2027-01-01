@@ -503,7 +503,44 @@ async function listEntries(response) {
   // Only successful responses may be cached at the edge.
   response.setHeader('Cache-Control', 'no-store')
   response.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120')
-  send(response, 200, { entries })
+  let tagAliases = {}
+  if (hasServiceAccount()) {
+    try {
+      const settings = await firestoreFetch('/settings/tagAliases', {}, { requireServiceAccount: true })
+      tagAliases = fromFirestoreValue(settings.fields?.aliases) || {}
+    } catch (error) {
+      if (!/not found|not_found|does not exist/i.test(error.message)) throw error
+    }
+  }
+  send(response, 200, { entries, tagAliases })
+}
+
+async function renameTag(data, response) {
+  requireAdmin(data)
+  const oldTag = stringValue(data.oldTag).replace(/^#+/, '')
+  let newTag = stringValue(data.newTag).replace(/^#+/, '')
+  if (![oldTag, newTag].every((tag) => tag && tag.length <= 60 && !/[#\s]/.test(tag))) {
+    throw new Error('标签应为 1 至 60 个非空白字符，不能包含 #。')
+  }
+  const config = { requireServiceAccount: true }
+  let document = null
+  try { document = await firestoreFetch('/settings/tagAliases', {}, config) }
+  catch (error) { if (!/not found|not_found|does not exist/i.test(error.message)) throw error }
+  const aliases = { ...(fromFirestoreValue(document?.fields?.aliases) || {}) }
+  if (Object.prototype.hasOwnProperty.call(aliases, newTag) && aliases[newTag] !== oldTag) newTag = aliases[newTag]
+  if (oldTag === newTag) { send(response, 200, { aliases }); return }
+  // Aliases are flattened so renaming back or merging existing labels stays predictable.
+  for (const key of Object.keys(aliases)) {
+    if (aliases[key] === oldTag) aliases[key] = newTag
+  }
+  delete aliases[newTag]
+  if (oldTag !== newTag) aliases[oldTag] = newTag
+  const query = document
+    ? `?${new URLSearchParams({ 'currentDocument.updateTime': document.updateTime, 'updateMask.fieldPaths': 'aliases' })}`
+    : `?${new URLSearchParams({ 'currentDocument.exists': 'false' })}`
+  await firestoreFetch(`/settings/tagAliases${query}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { aliases: toFirestoreValue(aliases) } }) }, config)
+  send(response, 200, { aliases })
 }
 
 async function createEntry(request, response) {
@@ -605,6 +642,11 @@ export default async function handler(request, response) {
 
     if (request.method === 'POST') {
       const bodyData = parseBody(request.body)
+
+      if (bodyData.action === 'renameTag') {
+        await renameTag(bodyData, response)
+        return
+      }
 
       if (['listFolklore', 'createFolklore', 'deleteFolklore'].includes(bodyData.action)) {
         await folkloreAction(bodyData, response)
