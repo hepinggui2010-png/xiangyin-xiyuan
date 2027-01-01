@@ -534,6 +534,13 @@ function App() {
     setActiveTab('search')
   }
 
+  async function handleRenameTag(oldTag, newTag) {
+    const { renameTag } = await import('./firebase')
+    const result = await renameTag(oldTag, newTag, adminPassword)
+    setTagAliases(result.aliases || {})
+    if (tagFilter === oldTag) setTagFilter(newTag)
+  }
+
   async function savePronunciation(entry, details, blob) {
     const audioUrl = await uploadAudioBlob(blob, entry.hanzi)
     const { addPronunciation } = await import('./firebase')
@@ -761,6 +768,7 @@ function App() {
               villageFilter={villageFilter}
               contributorFilter={contributorFilter}
               tagFilter={tagFilter}
+              onRenameTag={handleRenameTag}
               likedIds={likedIds}
               adminActive={adminActive}
               deletingId={deletingId}
@@ -779,12 +787,7 @@ function App() {
 
           {activeTab === 'stats' && (
             <StatsView stats={stats} onSelectContributor={handleSelectContributor} onSelectTag={handleSelectTag}
-              adminActive={adminActive} onRenameTag={async (oldTag, newTag) => {
-                const { renameTag } = await import('./firebase')
-                const result = await renameTag(oldTag, newTag, adminPassword)
-                setTagAliases(result.aliases || {})
-                if (tagFilter === oldTag) setTagFilter(newTag)
-              }} />
+              adminActive={adminActive} onRenameTag={handleRenameTag} />
           )}
           {activeTab === 'folklore' && <FolkloreSection contributorOptions={contributorNames}
             adminActive={adminActive} adminPassword={adminPassword} />}
@@ -1149,6 +1152,7 @@ function SearchView({
   villageFilter,
   contributorFilter,
   tagFilter,
+  onRenameTag,
   likedIds,
   adminActive,
   deletingId,
@@ -1164,6 +1168,24 @@ function SearchView({
   onShare,
 }) {
   const searchInputRef = useRef(null)
+  const [editingTag, setEditingTag] = useState(false)
+  const [newTag, setNewTag] = useState('')
+  const [tagError, setTagError] = useState('')
+  const [savingTag, setSavingTag] = useState(false)
+  useEffect(() => { setEditingTag(false); setTagError('') }, [tagFilter])
+  async function saveTag(event) {
+    event.preventDefault()
+    const value = newTag.trim().replace(/^#+/, '')
+    if (!value || value.length > 60 || /[#\s]/.test(value)) {
+      setTagError('请输入不含空格和 # 的标签名（最多60字）。')
+      return
+    }
+    if (value === tagFilter) { setEditingTag(false); return }
+    setSavingTag(true); setTagError('')
+    try { await onRenameTag(tagFilter, value); setEditingTag(false) }
+    catch (error) { setTagError(error.message || '修改失败，请重试。') }
+    finally { setSavingTag(false) }
+  }
   function releaseSearchFocus() {
     if (document.activeElement === searchInputRef.current) searchInputRef.current.blur()
   }
@@ -1219,6 +1241,21 @@ function SearchView({
         )}
         <span style={styles.countPill}>{entries.length} 条</span>
       </div>
+
+      {adminActive && tagFilter && !contributorFilter && (editingTag ? (
+        <form onSubmit={saveTag} style={styles.form}>
+          <label style={styles.field}><span style={styles.label}>修改标签名称</span>
+            <input style={styles.input} value={newTag} maxLength={60} onChange={(event) => setNewTag(event.target.value)} />
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="submit" disabled={savingTag} style={styles.primaryButton}>保存改名</button>
+            <button type="button" onClick={() => setEditingTag(false)} style={styles.secondaryButton}>取消</button>
+          </div>
+          {tagError && <p role="alert" style={styles.errorText}>{tagError}</p>}
+        </form>
+      ) : <button type="button" style={styles.secondaryButton} onClick={() => {
+        setNewTag(tagFilter); setTagError(''); setEditingTag(true)
+      }}><Pencil size={16} /> 修改此标签</button>)}
 
       <div style={styles.stack} onPointerDownCapture={releaseSearchFocus} onPlayCapture={releaseSearchFocus}>
       {entries.length === 0 ? (
