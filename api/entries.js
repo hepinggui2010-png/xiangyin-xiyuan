@@ -392,6 +392,7 @@ function validateEntry(entry) {
   if (!stringValue(entry.mandarin)) return 'mandarin is required.'
   if (stringValue(entry.mandarin).length > 1600) return '普通话释义不能超过1600字。'
   if (!stringValue(entry.villageLabel)) return 'villageLabel is required.'
+  if (entry.village === '其他' && stringValue(entry.villageCustom).length > 20) return '其他地点或方言名称不能超过20字。'
   return ''
 }
 
