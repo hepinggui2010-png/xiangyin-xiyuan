@@ -171,8 +171,8 @@ function playableAudioUrl(url) {
 }
 
 function makeEntryPayload(form, audioUrl, createdAt = Date.now()) {
-  const villageCustom = cleanText(form.villageCustom)
-  const villageLabel = form.village === '其他' ? villageCustom : form.village
+  const villageCustom = form.village === '其他' ? cleanText(form.villageCustom) : ''
+  const villageLabel = form.village === '其他' ? villageCustom || '其他' : form.village
 
   return {
     tags: collectTags(form.tags, form.tagInput),
@@ -941,13 +941,13 @@ function EntryFields({ form, onChange, contributorOptions = [], tagOptions = [] 
       </Field>
 
       {form.village === '其他' && (
-        <Field label="自然村名称" required>
+        <Field label="其他地点或方言名称（可选，最多20字）">
           <input
             value={form.villageCustom}
             onChange={(event) => onChange('villageCustom', event.target.value)}
-            placeholder="例：石坑自然村"
+            placeholder="例：福州话、石坑自然村"
             style={styles.input}
-            maxLength={60}
+            maxLength={20}
           />
         </Field>
       )}
@@ -1619,7 +1619,7 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
 
   async function submit(event) {
     event.preventDefault()
-    const villageLabel = village === '其他' ? cleanText(custom) : village
+    const villageLabel = village === '其他' ? cleanText(custom) || '其他' : village
     if (!villageLabel || !recorder.audioBlob) {
       setError('请填写村庄并录制发音。')
       return
@@ -1647,8 +1647,8 @@ function PronunciationDialog({ entry, contributorOptions, onSave, onClose }) {
             {VILLAGES.map((name) => <option key={name}>{name}</option>)}<option>其他</option>
           </select>
         </Field>
-        {village === '其他' && <Field label="自然村名称" required>
-          <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={60} style={styles.input} />
+        {village === '其他' && <Field label="其他地点或方言名称（可选，最多20字）">
+          <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={20} placeholder="例：福州话" style={styles.input} />
         </Field>}
         <Field label="拼音 / 注音"><input value={pinyin} onChange={(e) => setPinyin(e.target.value)} maxLength={120} style={styles.input} placeholder="可选" /></Field>
         <Field label="IPA国际音标"><input value={ipa} onChange={(e) => setIpa(e.target.value)} maxLength={240} style={styles.input} placeholder="可留空，之后补充" /></Field>
@@ -1724,8 +1724,8 @@ function EditEntryDialog({ entry, contributorOptions, tagOptions, onSave, onClos
 
   async function handleSave(event) {
     event.preventDefault()
-    const villageCustom = cleanText(form.villageCustom)
-    const villageLabel = form.village === '其他' ? villageCustom : form.village
+    const villageCustom = form.village === '其他' ? cleanText(form.villageCustom) : ''
+    const villageLabel = form.village === '其他' ? villageCustom || '其他' : form.village
     const nextEntry = {
       ...entry,
       tags: collectTags(form.tags, form.tagInput),

@@ -87,7 +87,7 @@ export default function FolkloreView({ recorder, RecorderPanel, villages, styles
 
   async function submit(event) {
     event.preventDefault()
-    const villageLabel = form.village === '其他' ? form.custom.trim() : form.village
+    const villageLabel = form.village === '其他' ? form.custom.trim() || '其他' : form.village
     if (!form.title.trim() || !form.transcript.trim() || !villageLabel) {
       setError('请填写标题、文字记录和村庄。')
       return
@@ -139,7 +139,7 @@ export default function FolkloreView({ recorder, RecorderPanel, villages, styles
         onChange={(event) => change('category', event.target.value)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
       <label style={styles.field}><span style={styles.label}>村庄（必填）</span><select style={styles.input} value={form.village}
         onChange={(event) => change('village', event.target.value)}>{[...villages, '其他'].map((village) => <option key={village}>{village}</option>)}</select></label>
-      {form.village === '其他' && field('自然村名称（必填）', 'custom', false, 60)}
+      {form.village === '其他' && field('其他地点或方言名称（可选，最多20字）', 'custom', false, 20)}
       <label style={styles.field}><span style={styles.label}>贡献者（可选）</span><input style={styles.input} list="folklore-contributors"
         value={form.contributor} maxLength={40} onChange={(event) => change('contributor', event.target.value)} placeholder="匿名" />
         <datalist id="folklore-contributors">{contributorOptions.map((name) => <option key={name} value={name} />)}</datalist></label>
