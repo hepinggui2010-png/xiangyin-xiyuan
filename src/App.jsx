@@ -1086,6 +1086,44 @@ function RecorderPanel({ recorder }) {
   )
 }
 
+const ENTRY_PAGE_SIZE = 40
+
+// Render long entry lists in batches so phones (especially iOS WebKit)
+// do not have to lay out and paint hundreds of cards at once.
+function useIncrementalEntries(entries, resetKey) {
+  const [visibleCount, setVisibleCount] = useState(ENTRY_PAGE_SIZE)
+  const sentinelRef = useRef(null)
+
+  useEffect(() => { setVisibleCount(ENTRY_PAGE_SIZE) }, [resetKey])
+
+  const hasMore = visibleCount < entries.length
+  const loadMore = () => setVisibleCount((count) => Math.min(count + ENTRY_PAGE_SIZE, entries.length))
+
+  useEffect(() => {
+    const node = sentinelRef.current
+    if (!node || !hasMore || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver(
+      (records) => { if (records.some((record) => record.isIntersecting)) loadMore() },
+      { rootMargin: '600px 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [hasMore, entries.length, visibleCount])
+
+  return { visibleEntries: entries.slice(0, visibleCount), hasMore, loadMore, sentinelRef }
+}
+
+function LoadMoreEntries({ hasMore, remaining, onLoadMore, sentinelRef }) {
+  if (!hasMore) return null
+  return (
+    <div ref={sentinelRef} style={{ display: 'grid', justifyItems: 'center', padding: '8px 0 4px' }}>
+      <button type="button" style={styles.secondaryButton} onClick={onLoadMore}>
+        加载更多（还剩 {remaining} 条）
+      </button>
+    </div>
+  )
+}
+
 function LibraryView({
   entries,
   loading,
@@ -1101,6 +1139,7 @@ function LibraryView({
   onSelectTag,
   onShare,
 }) {
+  const { visibleEntries, hasMore, loadMore, sentinelRef } = useIncrementalEntries(entries, 'library')
   if (loading) {
     return (
       <div style={styles.centerState}>
@@ -1125,7 +1164,7 @@ function LibraryView({
       {entries.length === 0 && loadError ? null : entries.length === 0 ? (
         <EmptyState text="还没有词条，先录下第一声乡音。" />
       ) : (
-        entries.map((entry) => (
+        visibleEntries.map((entry) => (
           <EntryCard
             key={entry.id}
             entry={entry}
@@ -1142,6 +1181,8 @@ function LibraryView({
           />
         ))
       )}
+      <LoadMoreEntries hasMore={hasMore} remaining={entries.length - visibleEntries.length}
+        onLoadMore={loadMore} sentinelRef={sentinelRef} />
     </section>
   )
 }
@@ -1168,6 +1209,8 @@ function SearchView({
   onShare,
 }) {
   const searchInputRef = useRef(null)
+  const { visibleEntries, hasMore, loadMore, sentinelRef } = useIncrementalEntries(
+    entries, `${searchText}|${villageFilter}|${contributorFilter}|${tagFilter}`)
   const [editingTag, setEditingTag] = useState(false)
   const [newTag, setNewTag] = useState('')
   const [tagError, setTagError] = useState('')
@@ -1261,7 +1304,7 @@ function SearchView({
       {entries.length === 0 ? (
         <EmptyState text="没有匹配的词条。" />
       ) : (
-        entries.map((entry) => (
+        visibleEntries.map((entry) => (
           <EntryCard
             key={entry.id}
             entry={entry}
@@ -1278,6 +1321,8 @@ function SearchView({
           />
         ))
       )}
+      <LoadMoreEntries hasMore={hasMore} remaining={entries.length - visibleEntries.length}
+        onLoadMore={loadMore} sentinelRef={sentinelRef} />
       </div>
     </section>
   )
@@ -2137,6 +2182,8 @@ const styles = {
     padding: 18,
   },
   entryCard: {
+    contentVisibility: 'auto',
+    containIntrinsicSize: 'auto 180px',
     borderRadius: 8,
     border: `1px solid ${palette.border}`,
     background: palette.panel,
